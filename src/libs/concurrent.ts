@@ -1,17 +1,8 @@
 import { Result } from "typescript-result";
 
 /**
- * Process items concurrently with a specified concurrency limit.
- *
- * Workers share an index cursor into the input array; as soon as any worker
- * finishes an item it picks up the next available one. When an item fails, no
- * new items are started (in-flight items are allowed to finish) and the first
- * error by input index is returned.
- *
- * @param items - Array of items to process
- * @param processor - Function to process each item
- * @param concurrency - Maximum number of concurrent operations (default: 8)
- * @returns Result indicating success or failure
+ * Processes items concurrently with a concurrency limit. On failure, stops
+ * starting new items and returns the first error by input index.
  */
 export async function processConcurrently<T, E extends Error>(
 	items: T[],
@@ -50,17 +41,7 @@ export async function processConcurrently<T, E extends Error>(
 	return Result.ok();
 }
 
-/**
- * Process items concurrently with a specified concurrency limit, allowing some failures.
- *
- * Workers share an index cursor into the input array and write results back by
- * input index, so the returned array is in the same order as the input.
- *
- * @param items - Array of items to process
- * @param processor - Function to process each item
- * @param concurrency - Maximum number of concurrent operations (default: 8)
- * @returns Array of results for each item
- */
+/** Processes items concurrently, returning results in input order. Failures are collected, not short-circuited. */
 export async function processConcurrentlyWithResults<T, R, E extends Error>(
 	items: T[],
 	processor: (item: T) => Promise<Result<R, E>>,

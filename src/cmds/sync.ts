@@ -49,7 +49,7 @@ export function presentSyncReport(report: SyncReport, debug: boolean): void {
 	}
 
 	for (const workspaceResult of report.workspaceHookResults) {
-		console.log(blue(`🔧 Workspace hooks for ${workspaceResult.path}...`));
+		console.log(blue(`🔧 Workspace hooks for ${workspaceResult.path}`));
 		for (const hookResult of workspaceResult.results) {
 			processHookResult(hookResult, workspaceResult.path);
 		}
@@ -70,7 +70,7 @@ export function presentSyncReport(report: SyncReport, debug: boolean): void {
 
 function processHookResult(hookResult: HookExecutionResult, workspacePath: string): void {
 	if (hookResult.success) {
-		console.log(green(`✅ Hook completed for ${workspacePath} in ${hookResult.duration}ms`));
+		console.log(green(`✅ Hook completed for ${workspacePath} in ${hookResult.durationMs}ms`));
 		return;
 	}
 
@@ -79,7 +79,7 @@ function processHookResult(hookResult: HookExecutionResult, workspacePath: strin
 
 function processGlobalHookResult(hookResult: HookExecutionResult): void {
 	if (hookResult.success) {
-		console.log(green(`✅ Global hook completed in ${hookResult.duration}ms`));
+		console.log(green(`✅ Global hook completed in ${hookResult.durationMs}ms`));
 		return;
 	}
 

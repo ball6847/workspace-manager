@@ -28,20 +28,22 @@ function makeReport(overrides: Partial<SyncReport> = {}): SyncReport {
 	};
 }
 
-Deno.test("presentSyncReport prints updated and up-to-date counts", () => {
+function captureLogs(fn: () => void): string[] {
 	const logs: string[] = [];
 	const originalLog = console.log;
 	console.log = (...args: unknown[]) => {
 		logs.push(args.map((arg) => String(arg)).join(" "));
 	};
-
 	try {
-		presentSyncReport(makeReport(), false);
+		fn();
 	} finally {
 		console.log = originalLog;
 	}
+	return logs;
+}
 
-	const output = logs.join("\n");
+Deno.test("presentSyncReport prints updated and up-to-date counts", () => {
+	const output = captureLogs(() => presentSyncReport(makeReport(), false)).join("\n");
 	assert(output.includes("Updated: 2"), `expected updated count, got: ${output}`);
 	assert(output.includes("Up-to-date: 3"), `expected up-to-date count, got: ${output}`);
 });

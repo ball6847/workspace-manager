@@ -1,8 +1,4 @@
-/**
- * Get default concurrency from WM_CONCURRENCY environment variable.
- * Falls back to 8 if not set or invalid.
- * Minimum value is 1.
- */
+/** Reads WM_CONCURRENCY; falls back to 8 when unset, invalid, or below 1. */
 export function getDefaultConcurrency(): number {
 	const envValue = Deno.env.get("WM_CONCURRENCY");
 	if (envValue === undefined) {

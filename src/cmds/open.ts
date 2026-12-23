@@ -2,7 +2,6 @@ import { blue, green, yellow } from "@std/fmt/colors";
 import { Result } from "typescript-result";
 import type { AppContext } from "../composition.ts";
 import { AppError, AppErrorCode } from "../libs/app-error.ts";
-import { wrapError } from "../libs/errors.ts";
 import type { HookExecutionResult } from "../ports/hook-runner.ts";
 import type { OpenWorkspaceInfo } from "../services/open.ts";
 import { InteractivePrompt } from "../libs/prompts.ts";
@@ -46,8 +45,7 @@ export async function openCommand(ctx: AppContext, option: OpenCommandOption): P
 		console.log(blue(`Using editor: ${editor}`));
 	}
 
-	let selected: OpenWorkspaceInfo | null = null;
-
+	let selected: OpenWorkspaceInfo;
 	if (option.workspace) {
 		const found = workspaces.find((w) => w.path === option.workspace);
 		if (!found) {
@@ -55,10 +53,17 @@ export async function openCommand(ctx: AppContext, option: OpenCommandOption): P
 		}
 		selected = found;
 	} else {
-		selected = await presentWorkspaceSelector(workspaces);
-		if (!selected) {
+		const pickedResult = await presentWorkspaceSelector(workspaces);
+		if (!pickedResult.ok) {
+			if (pickedResult.error.code === AppErrorCode.CANCELLED) {
+				return Result.ok();
+			}
+			return Result.error(pickedResult.error);
+		}
+		if (pickedResult.value === null) {
 			return Result.ok();
 		}
+		selected = pickedResult.value;
 	}
 
 	if (option.debug) {
@@ -71,7 +76,7 @@ export async function openCommand(ctx: AppContext, option: OpenCommandOption): P
 		const interactivePrompt = new InteractivePrompt();
 		const confirmResult = await interactivePrompt.promptForEnableAndSync(selected.path);
 		if (!confirmResult.ok) {
-			return confirmResult;
+			return Result.error(confirmResult.error);
 		}
 		if (!confirmResult.value) {
 			console.log(blue("💡 Run 'workspace-manager enable' to enable workspaces manually"));
@@ -102,10 +107,12 @@ export async function openCommand(ctx: AppContext, option: OpenCommandOption): P
 		processHookResult(hookResult, selected.path);
 	}
 
-	return openInEditor(prepareReport.directory, editor, option.debug ?? false);
+	return ctx.openService.openInEditor(prepareReport.directory, editor);
 }
 
-async function presentWorkspaceSelector(workspaces: OpenWorkspaceInfo[]): Promise<OpenWorkspaceInfo | null> {
+async function presentWorkspaceSelector(
+	workspaces: OpenWorkspaceInfo[],
+): Promise<Result<OpenWorkspaceInfo | null, AppError>> {
 	const interactivePrompt = new InteractivePrompt();
 
 	const workspacesForPrompt = workspaces.map((w) => ({
@@ -117,45 +124,25 @@ async function presentWorkspaceSelector(workspaces: OpenWorkspaceInfo[]): Promis
 
 	const result = await interactivePrompt.promptForWorkspaceSelectionSingle(workspacesForPrompt);
 
-	if (!result.ok || result.value === null) {
-		return null;
+	if (!result.ok) {
+		return Result.error(result.error);
 	}
 
-	return workspaces.find((w) => w.path === result.value) ?? null;
-}
+	if (result.value === null) {
+		return Result.ok(null);
+	}
 
-async function openInEditor(dir: string, editor: string, debug: boolean): Promise<Result<void, AppError>> {
-	const open = async () => {
-		const parts = editor.split(" ").filter((p) => p.length > 0);
-		const editorCmd = parts[0];
-		const args = parts.slice(1);
+	const found = workspaces.find((w) => w.path === result.value);
+	if (!found) {
+		return Result.error(new AppError(AppErrorCode.CONFIG_INVALID, `Workspace not found: ${result.value}`));
+	}
 
-		if (debug) {
-			console.log(blue(`Opening ${dir} with: ${editor}`));
-		}
-
-		const command = new Deno.Command(editorCmd, {
-			args: [...args],
-			cwd: dir,
-			stdin: "inherit",
-			stdout: "inherit",
-			stderr: "inherit",
-		});
-
-		const child = command.spawn();
-		const status = await child.status;
-
-		if (!status.success) {
-			throw new Error(`Editor exited with code ${status.code}`);
-		}
-	};
-
-	return await Result.fromAsyncCatching(open).mapError((error) => wrapError(`Failed to open editor for ${dir}`, error));
+	return Result.ok(found);
 }
 
 function processHookResult(hookResult: HookExecutionResult, workspacePath: string): void {
 	if (hookResult.success) {
-		console.log(green(`✅ Hook completed for ${workspacePath} in ${hookResult.duration}ms`));
+		console.log(green(`✅ Hook completed for ${workspacePath} in ${hookResult.durationMs}ms`));
 		return;
 	}
 
@@ -164,7 +151,7 @@ function processHookResult(hookResult: HookExecutionResult, workspacePath: strin
 
 function processGlobalHookResult(hookResult: HookExecutionResult): void {
 	if (hookResult.success) {
-		console.log(green(`✅ Global hook completed in ${hookResult.duration}ms`));
+		console.log(green(`✅ Global hook completed in ${hookResult.durationMs}ms`));
 		return;
 	}
 

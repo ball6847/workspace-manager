@@ -58,7 +58,6 @@ export class FakeGit implements GitPort {
 	submoduleInit(path: string): Promise<Result<void, AppError>> {
 		this.record("submoduleInit", [path]);
 		const result = this.nextResult();
-		// After successful init, this path becomes a real repo
 		if (result.ok) {
 			this.markChildInitialized(path);
 		}
@@ -107,7 +106,6 @@ export class FakeGit implements GitPort {
 		if (this.state.failNext === "getCurrentBranch") {
 			return Promise.resolve(Result.error(new AppError(AppErrorCode.GIT_FAILED, "fake getCurrentBranch failure")));
 		}
-		// When detached and not at tip, convention is to return "HEAD"
 		return Promise.resolve(Result.ok(this.state.currentBranch ?? "main"));
 	}
 
@@ -118,10 +116,10 @@ export class FakeGit implements GitPort {
 
 	getBranchState(): Promise<Result<BranchState, AppError>> {
 		this.record("getBranchState", []);
-		const detached = this.state.isDetached ?? false;
-		return Promise.resolve(
-			Result.ok(detached ? { detached: true, branch: null } : { detached: false, branch: this.state.currentBranch ?? "main" }),
-		);
+		if (this.state.isDetached) {
+			return Promise.resolve(Result.ok({ detached: true, branch: null }));
+		}
+		return Promise.resolve(Result.ok({ detached: false, branch: this.state.currentBranch ?? "main" }));
 	}
 
 	isHeadBehindBranch(branch: string): Promise<Result<boolean, AppError>> {
@@ -150,8 +148,13 @@ export class FakeGit implements GitPort {
 
 	isRepository(): Promise<Result<boolean, AppError>> {
 		this.record("isRepository", []);
-		const hasDir = this.options.cwd && this.options.dirs ? this.options.dirs.has(this.options.cwd) : undefined;
-		return Promise.resolve(Result.ok(this.state.isRepo ?? hasDir ?? true));
+		if (this.state.isRepo !== undefined) {
+			return Promise.resolve(Result.ok(this.state.isRepo));
+		}
+		if (this.options.cwd && this.options.dirs) {
+			return Promise.resolve(Result.ok(this.options.dirs.has(this.options.cwd)));
+		}
+		return Promise.resolve(Result.ok(true));
 	}
 
 	isWorkingDirectoryClean(): Promise<Result<boolean, AppError>> {
@@ -257,24 +260,21 @@ export class FakeDiscovery implements WorkspaceDiscoveryPort {
 	}
 }
 
-export type FakeFsEntry = {
-	kind: "dir" | "file" | "symlink";
-	target?: string;
-};
+export type FakeFsEntry =
+	| { kind: "dir" }
+	| { kind: "file" }
+	| { kind: "symlink"; target: string };
 
 export class FakeFileSystem implements FileSystemPort {
 	dirs = new Set<string>();
 	entries = new Map<string, FakeFsEntry>();
 	calls: { method: string; args: unknown[] }[] = [];
 
-	constructor(entries?: Map<string, FakeFsEntry>) {
-		if (entries) {
-			this.entries = entries;
-			// Seed dirs from entries for backward compatibility
-			for (const [p, entry] of entries) {
-				if (entry.kind === "dir") {
-					this.dirs.add(p);
-				}
+	constructor(entries: Map<string, FakeFsEntry> = new Map()) {
+		this.entries = entries;
+		for (const [path, entry] of entries) {
+			if (entry.kind === "dir") {
+				this.dirs.add(path);
 			}
 		}
 	}
@@ -284,11 +284,8 @@ export class FakeFileSystem implements FileSystemPort {
 	}
 
 	isDir(path: string): Promise<Result<void, AppError>> {
-		if (this.dirs.has(path)) {
-			return Promise.resolve(Result.ok());
-		}
 		const entry = this.entries.get(path);
-		if (entry && entry.kind === "dir") {
+		if (this.dirs.has(path) || entry?.kind === "dir") {
 			return Promise.resolve(Result.ok());
 		}
 		return Promise.resolve(Result.error(new AppError(AppErrorCode.PATH_INVALID, `directory does not exist: ${path}`)));
@@ -300,25 +297,21 @@ export class FakeFileSystem implements FileSystemPort {
 
 	lstat(path: string): Promise<Result<{ isDirectory: boolean; isSymlink: boolean }, AppError>> {
 		const entry = this.entries.get(path);
-		if (!entry) {
-			// Fall back to dirs set for backward compatibility
-			if (this.dirs.has(path)) {
-				return Promise.resolve(Result.ok({ isDirectory: true, isSymlink: false }));
-			}
-			return Promise.resolve(Result.error(new AppError(AppErrorCode.FS_FAILED, `lstat failed: ${path}`)));
+		if (entry) {
+			return Promise.resolve(Result.ok({ isDirectory: entry.kind === "dir", isSymlink: entry.kind === "symlink" }));
 		}
-		return Promise.resolve(Result.ok({
-			isDirectory: entry.kind === "dir",
-			isSymlink: entry.kind === "symlink",
-		}));
+		if (this.dirs.has(path)) {
+			return Promise.resolve(Result.ok({ isDirectory: true, isSymlink: false }));
+		}
+		return Promise.resolve(Result.error(new AppError(AppErrorCode.FS_FAILED, `lstat failed: ${path}`)));
 	}
 
 	readLink(path: string): Promise<Result<string, AppError>> {
 		const entry = this.entries.get(path);
-		if (!entry || entry.kind !== "symlink") {
+		if (entry?.kind !== "symlink") {
 			return Promise.resolve(Result.error(new AppError(AppErrorCode.FS_FAILED, `not a symlink: ${path}`)));
 		}
-		return Promise.resolve(Result.ok(entry.target!));
+		return Promise.resolve(Result.ok(entry.target));
 	}
 
 	createSymlink(target: string, linkPath: string): Promise<Result<void, AppError>> {
@@ -354,7 +347,7 @@ export class FakeHookRunner implements HookRunner {
 			Result.ok({
 				success: true,
 				exitCode: 0,
-				duration: 0,
+				durationMs: 0,
 			}),
 		);
 	}
@@ -366,7 +359,7 @@ export class FakeHookRunner implements HookRunner {
 			results.push({
 				success: true,
 				exitCode: 0,
-				duration: 0,
+				durationMs: 0,
 			});
 		}
 		return Promise.resolve(Result.ok(results));

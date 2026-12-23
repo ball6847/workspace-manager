@@ -25,7 +25,6 @@ function makeDeps(fs: FakeFileSystem, confirmer: FakeConfirmer, config: Workspac
 		deps,
 		run: async (input?: Partial<UnlinkInput>) => {
 			const result = await service.run({ ...input });
-			// Widen type for test assertions
 			return result as Result<UnlinkReport, unknown>;
 		},
 	};
@@ -71,13 +70,11 @@ Deno.test("TC-U001: happy path — remove file and directory symlinks", async ()
 		assertEquals(result.value.warnedCount, 0);
 	}
 
-	// remove called twice with correct paths
 	const removeCalls = fs.calls.filter((c) => c.method === "remove");
 	assertEquals(removeCalls.length, 2);
 	assert(removeCalls.some((c) => c.args[0] === "/ws/projects/repo1/AGENT.md"));
 	assert(removeCalls.some((c) => c.args[0] === "/ws/projects/repo1/.agents"));
 
-	// Symlinks removed from entries
 	assertFalse(fs.entries.has("/ws/projects/repo1/AGENT.md"));
 	assertFalse(fs.entries.has("/ws/projects/repo1/.agents"));
 });
@@ -117,7 +114,6 @@ Deno.test("TC-U002: missing destination — silent skip (idempotent)", async () 
 		assertEquals(result.value.warnedCount, 0);
 	}
 
-	// No remove calls, no confirm prompts
 	assertEquals(fs.calls.filter((c) => c.method === "remove").length, 0);
 	assertEquals(confirmer.messages.length, 0);
 });
@@ -127,7 +123,7 @@ Deno.test("TC-U003: non-symlink destination — warn and skip", async () => {
 		new Map<string, FakeFsEntry>([
 			["/ws", { kind: "dir" }],
 			["/ws/projects/repo1", { kind: "dir" }],
-			["/ws/projects/repo1/AGENT.md", { kind: "file" }], // real file, NOT a symlink
+			["/ws/projects/repo1/AGENT.md", { kind: "file" }],
 			["/ws/prompt/BACKEND.md", { kind: "file" }],
 		]),
 	);
@@ -157,7 +153,6 @@ Deno.test("TC-U003: non-symlink destination — warn and skip", async () => {
 		assertEquals(result.value.skippedCount, 0);
 	}
 
-	// No remove calls, no confirm prompts (we don't prompt for real files)
 	assertEquals(fs.calls.filter((c) => c.method === "remove").length, 0);
 	assertEquals(confirmer.messages.length, 0);
 });
@@ -199,7 +194,6 @@ Deno.test("TC-U004: user confirms removal", async () => {
 	assertEquals(removeCalls.length, 1);
 	assertEquals(removeCalls[0].args[0], "/ws/projects/repo1/AGENT.md");
 
-	// Confirm message includes the destination path
 	assert(confirmer.messages.length > 0);
 	assert(confirmer.messages[0].includes("/ws/projects/repo1/AGENT.md"));
 });
@@ -238,10 +232,8 @@ Deno.test("TC-U005: user declines removal", async () => {
 		assertEquals(result.value.unlinkedCount, 0);
 	}
 
-	// No remove calls
 	assertEquals(fs.calls.filter((c) => c.method === "remove").length, 0);
 
-	// Symlink still in filesystem
 	assert(fs.entries.has("/ws/projects/repo1/AGENT.md"));
 });
 
@@ -294,7 +286,6 @@ Deno.test("TC-U006: missing submodule directory — warn and skip workspace", as
 		assertEquals(result.value.unlinkedCount, 1);
 	}
 
-	// Warning mentions sync
 	const warning = logs.find((l) => l.includes("sync"));
 	assert(warning !== undefined);
 });
@@ -332,7 +323,6 @@ Deno.test("TC-U007: no linkable workspaces — zeroed report", async () => {
 		assertEquals(result.value.skippedWorkspaceCount, 0);
 	}
 
-	// No FS calls
 	assertEquals(fs.calls.length, 0);
 });
 
@@ -368,7 +358,6 @@ Deno.test("TC-U008: invalid link paths — CONFIG_INVALID error", async () => {
 		assertEquals(result.error.code, AppErrorCode.CONFIG_INVALID);
 	}
 
-	// No FS calls
 	assertEquals(fs.calls.length, 0);
 });
 
@@ -377,9 +366,8 @@ Deno.test("TC-U009: mixed — some removed, some skipped, some warned", async ()
 		new Map<string, FakeFsEntry>([
 			["/ws", { kind: "dir" }],
 			["/ws/projects/repo1", { kind: "dir" }],
-			["/ws/projects/repo1/AGENT.md", { kind: "symlink", target: "../../prompt/BACKEND.md" }], // symlink → remove
-			["/ws/projects/repo1/REAL.md", { kind: "file" }], // real file → warn
-			// OTHER.md does NOT exist → skip
+			["/ws/projects/repo1/AGENT.md", { kind: "symlink", target: "../../prompt/BACKEND.md" }],
+			["/ws/projects/repo1/REAL.md", { kind: "file" }],
 			["/ws/prompt/BACKEND.md", { kind: "file" }],
 		]),
 	);
@@ -395,9 +383,9 @@ Deno.test("TC-U009: mixed — some removed, some skipped, some warned", async ()
 				isGolang: false,
 				active: true,
 				link: {
-					"AGENT.md": "prompt/BACKEND.md", // symlink exists → remove
-					"OTHER.md": "other/source.md", // missing → skip
-					"REAL.md": "prompt/BACKEND.md", // real file at dest → warn
+					"AGENT.md": "prompt/BACKEND.md",
+					"OTHER.md": "other/source.md",
+					"REAL.md": "prompt/BACKEND.md",
 				},
 			},
 		],
@@ -413,7 +401,6 @@ Deno.test("TC-U009: mixed — some removed, some skipped, some warned", async ()
 		assertEquals(result.value.warnedCount, 1);
 	}
 
-	// Only AGENT.md removed
 	const removeCalls = fs.calls.filter((c) => c.method === "remove");
 	assertEquals(removeCalls.length, 1);
 	assertEquals(removeCalls[0].args[0], "/ws/projects/repo1/AGENT.md");

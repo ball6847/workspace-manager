@@ -37,6 +37,5 @@ export async function saveCommand(ctx: AppContext, option: SaveCommandOption): P
 		console.log(yellow(`⚠️  ${errorCount} workspace(s) had errors and were skipped`));
 	}
 
-	console.log(green("🎉 Save operation completed successfully!"));
 	return Result.ok();
 }

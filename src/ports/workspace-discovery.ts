@@ -2,20 +2,18 @@ import type { Result } from "typescript-result";
 import type { AppError } from "../libs/app-error.ts";
 
 export type WorkspaceDiscoveryOptions = {
-	/** Config file path (if provided, discovery is skipped) */
+	/** When set, no directory search happens */
 	config?: string;
-	/** Workspace root directory (if provided, discovery may be skipped) */
+	/** When set, the config file is looked up directly in this directory */
 	workspaceRoot?: string;
-	/** Config file name for discovery (default: workspace.yml) */
+	/** Config file name, defaults to "workspace.yml" */
 	configFile?: string;
-	/** Starting directory for discovery (defaults to current working directory) */
+	/** Starting directory for the search, defaults to the current working directory */
 	startDir?: string;
 };
 
 export type DiscoveryResult = {
-	/** The directory containing the workspace config file (workspace root) */
 	workspaceRoot: string;
-	/** Full path to the discovered config file */
 	configPath: string;
 };
 

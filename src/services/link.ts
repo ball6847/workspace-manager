@@ -1,7 +1,7 @@
 import * as path from "@std/path";
 import { Result } from "typescript-result";
 import { AppError, AppErrorCode } from "../libs/app-error.ts";
-import { buildLinkEntries, getLinkableWorkspaces, validateLinkMap } from "../domain/link-plan.ts";
+import { buildLinkEntries, getLinkableWorkspaces, type LinkEntry, validateLinkMap } from "../domain/link-plan.ts";
 import { workspaceDirectory } from "../domain/workspaces.ts";
 import { yellow } from "@std/fmt/colors";
 import type { ConfigStore } from "../ports/config-store.ts";
@@ -64,7 +64,6 @@ export class LinkService {
 			});
 		}
 
-		// Filter out workspaces whose submodule directory is missing
 		const presentWorkspaces: typeof linkableWorkspaces = [];
 		let skippedWorkspaceCount = 0;
 
@@ -91,30 +90,26 @@ export class LinkService {
 			});
 		}
 
-		// Pre-validate all link maps before any FS operations (config-level errors fail fast)
 		for (const workspace of presentWorkspaces) {
 			const mapResult = validateLinkMap(workspace.link ?? {});
 			if (!mapResult.ok) {
-				return Result.error(mapResult.error); // CONFIG_INVALID
+				return Result.error(mapResult.error);
 			}
 		}
 
-		// Phase 1 — all-or-nothing FS validation
-		type EntryWithWorkspace = { workspace: typeof presentWorkspaces[number]; entries: import("../domain/link-plan.ts").LinkEntry[] };
+		type EntryWithWorkspace = { workspace: typeof presentWorkspaces[number]; entries: LinkEntry[] };
 		const allEntries: EntryWithWorkspace[] = [];
 		const violations: string[] = [];
 
 		for (const workspace of presentWorkspaces) {
 			const entries = buildLinkEntries(workspaceRoot, workspace);
 			for (const entry of entries) {
-				// Source must exist
 				const sourceStat = await this.deps.fileSystem.lstat(entry.source);
 				if (!sourceStat.ok) {
 					violations.push(`${workspace.path}: ${entry.key} -> ${entry.value}: source not found`);
 					continue;
 				}
 
-				// Destination: if it exists and is a real directory (not symlink), violation
 				const destStat = await this.deps.fileSystem.lstat(entry.destination);
 				if (destStat.ok && destStat.value.isDirectory && !destStat.value.isSymlink) {
 					violations.push(`${workspace.path}: ${entry.key} -> ${entry.value}: real directory conflict at destination`);
@@ -134,7 +129,6 @@ export class LinkService {
 			);
 		}
 
-		// Phase 2 — linking
 		let linkedCount = 0;
 		let skippedCount = 0;
 
@@ -144,20 +138,16 @@ export class LinkService {
 
 				if (destStat.ok) {
 					if (destStat.value.isSymlink) {
-						// Read the symlink target and compare
 						const readResult = await this.deps.fileSystem.readLink(entry.destination);
 						if (readResult.ok) {
 							const existingTarget = path.normalize(readResult.value);
 							const expectedTarget = path.normalize(entry.target);
 							if (existingTarget === expectedTarget) {
-								// Already correct — count it (idempotent)
 								linkedCount++;
 								continue;
 							}
 						}
-						// Wrong target or read failed — treat as conflict
 					}
-					// Real file, wrong symlink, or dangling symlink — prompt
 					const confirmResult = await this.deps.confirmer.confirm(`Overwrite ${entry.destination}?`);
 					if (!confirmResult.ok) {
 						return Result.error(confirmResult.error);
@@ -171,7 +161,6 @@ export class LinkService {
 						return Result.error(removeResult.error);
 					}
 				}
-				// Destination missing (or just removed) — create
 				const parentDir = path.dirname(entry.destination);
 				const ensureResult = await this.deps.fileSystem.ensureDir(parentDir);
 				if (!ensureResult.ok) {

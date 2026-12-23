@@ -2,6 +2,7 @@ import { Result } from "typescript-result";
 import { AppError, AppErrorCode } from "../libs/app-error.ts";
 import { workspaceDirectory } from "../domain/workspaces.ts";
 import type { ConfigStore } from "../ports/config-store.ts";
+import type { EditorPort } from "../ports/editor.ts";
 import type { FileSystemPort } from "../ports/file-system.ts";
 import type { GitPortFactory } from "../ports/git.ts";
 import type { GoWorkPortFactory } from "../ports/go-work.ts";
@@ -44,6 +45,7 @@ export type OpenServiceDeps = {
 	gitFactory: GitPortFactory;
 	goWorkFactory: GoWorkPortFactory;
 	fileSystem: FileSystemPort;
+	editor: EditorPort;
 	createHookRunner(debug?: boolean): HookRunner;
 };
 
@@ -170,6 +172,10 @@ export class OpenService {
 		}
 
 		return Result.ok(report);
+	}
+
+	async openInEditor(directory: string, editor: string): Promise<Result<void, AppError>> {
+		return await this.deps.editor.openEditor(directory, editor);
 	}
 
 	private resolveEditor(config: WorkspaceConfig, cliEditor?: string): string | null {

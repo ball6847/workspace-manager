@@ -1,28 +1,20 @@
-/**
- * Integration tests for submodule readiness detection and self-healing sync.
- *
- * Covers:
- * - P0: Hardened isRepository() detects uninitialized submodules honestly
- * - P1: sync self-heals uninitialized and detached-at-tip submodules
- * - P2: status reports distinct readiness states
- */
-
-import { assert, assertEquals } from "@std/assert";
-import { buildUninitializedFixture, buildWorktreeFixture, type WorktreeFixture } from "./git_fixture.ts";
+import { assert, assertEquals, assertNotEquals } from "@std/assert";
+import { join } from "@std/path";
+import { Result } from "typescript-result";
 import { GitManager } from "../adapters/git.ts";
 import { DenoFileSystem } from "../adapters/file-system.ts";
 import { ConfigManager } from "../adapters/config-store.ts";
 import { WorkspaceDiscovery } from "../adapters/workspace-discovery.ts";
-import { type StatusInput, StatusService } from "../services/status.ts";
+import { type StatusInput, StatusService, type StatusServiceDeps } from "../services/status.ts";
 import { type SyncInput, SyncService } from "../services/sync.ts";
-import { FakeGoWork, FakeHookRunner } from "../testing/fakes.ts";
+import { FakeConfigStore, FakeDiscovery, FakeFileSystem, FakeGit, FakeGoWork, FakeHookRunner } from "../testing/fakes.ts";
 import type { GitPort, GitPortFactory } from "../ports/git.ts";
 import type { WorkspaceDiscoveryOptions, WorkspaceDiscoveryPort } from "../ports/workspace-discovery.ts";
 import type { ConfigStore } from "../ports/config-store.ts";
-
-// -----------------------------------------------------------------------------
-// Wiring helpers — mirror composition.ts but with fixture startDir pinned
-// -----------------------------------------------------------------------------
+import type { GoWorkPortFactory } from "../ports/go-work.ts";
+import type { HookRunner } from "../ports/hook-runner.ts";
+import type { WorkspaceConfig } from "../types/config.ts";
+import { buildUninitializedFixture, buildWorktreeFixture, type WorktreeFixture } from "./git_fixture.ts";
 
 function wireServicesForFixture(fixture: WorktreeFixture) {
 	const gitFactory: GitPortFactory = (cwd: string) => new GitManager(cwd);
@@ -31,7 +23,7 @@ function wireServicesForFixture(fixture: WorktreeFixture) {
 	const createConfigStore = (p: string): ConfigStore => new ConfigManager(p);
 	const createDiscovery = (
 		opts: WorkspaceDiscoveryOptions,
-	): WorkspaceDiscoveryPort => new WorkspaceDiscovery({ ...opts, startDir: fixture.workspaceRoot });
+	): WorkspaceDiscoveryPort => new WorkspaceDiscovery({ ...opts, startDir: fixture.workspaceRoot }, fileSystem);
 
 	const statusService = new StatusService({
 		createDiscovery,
@@ -55,23 +47,17 @@ function wireServicesForFixture(fixture: WorktreeFixture) {
 	return { gitFactory, statusService, syncService, fileSystem };
 }
 
-// -----------------------------------------------------------------------------
-// TC-1: isRepository false for uninitialized submodule inside worktree
-// -----------------------------------------------------------------------------
-
 Deno.test(
-	"submodule readiness — isRepository returns false for uninitialized submodule (P0 regression)",
+	"submodule readiness: isRepository returns false for uninitialized submodule (P0 regression)",
 	async () => {
 		const fixture = await buildUninitializedFixture({ branch: "feature" });
 		try {
-			// Submodule path should NOT be detected as a repo
 			const subGit = new GitManager(fixture.submodulePath);
 			const subResult = await subGit.isRepository();
 
 			assert(subResult.ok, `isRepository failed: ${!subResult.ok ? subResult.error.message : ""}`);
 			assertEquals(subResult.value, false, "uninitialized submodule should not be detected as a repository");
 
-			// Workspace root should still be detected as a repo
 			const rootGit = new GitManager(fixture.workspaceRoot);
 			const rootResult = await rootGit.isRepository();
 
@@ -83,12 +69,8 @@ Deno.test(
 	},
 );
 
-// -----------------------------------------------------------------------------
-// TC-2: status reports not_initialized, never the superproject branch
-// -----------------------------------------------------------------------------
-
 Deno.test(
-	"submodule readiness — status reports not_initialized, never superproject branch (P0 regression)",
+	"submodule readiness: status reports not_initialized, never superproject branch (P0 regression)",
 	async () => {
 		const fixture = await buildUninitializedFixture({ branch: "feature" });
 		try {
@@ -110,20 +92,14 @@ Deno.test(
 	},
 );
 
-// -----------------------------------------------------------------------------
-// TC-3: sync initializes an uninitialized submodule end-to-end
-// -----------------------------------------------------------------------------
-
 Deno.test(
-	"submodule readiness — sync initializes uninitialized submodule end-to-end (P0)",
+	"submodule readiness: sync initializes uninitialized submodule end-to-end (P0)",
 	async () => {
-		// Need real upstream URL for submodule update --init to work
 		const fixture = await buildUninitializedFixture({
 			branch: "feature",
-			urlOverride: undefined, // will be set below
+			urlOverride: undefined,
 		});
 
-		// Overwrite workspace.yml with real upstream URL
 		const upstreamUrl = `file://${fixture.upstreamDir}`;
 		const configContent = `workspaces:
   - url: "${upstreamUrl}"
@@ -145,7 +121,6 @@ Deno.test(
 			assert(r.ok, `syncService failed: ${!r.ok ? r.error.message : ""}`);
 			assertEquals(r.value.syncedCount, 1);
 
-			// Verify submodule is now initialized and on the correct branch
 			const subGit = new GitManager(fixture.submodulePath);
 			const isRepo = await subGit.isRepository();
 			assert(isRepo.ok);
@@ -164,16 +139,11 @@ Deno.test(
 	},
 );
 
-// -----------------------------------------------------------------------------
-// TC-4: sync re-attaches detached-at-tip submodule
-// -----------------------------------------------------------------------------
-
 Deno.test(
-	"submodule readiness — sync re-attaches detached-at-tip submodule (P0)",
+	"submodule readiness: sync re-attaches detached-at-tip submodule (P0)",
 	async () => {
 		const fixture = await buildWorktreeFixture({ branch: "feature" });
 		try {
-			// Pre-condition: submodule should be detached at tip
 			const subGit = new GitManager(fixture.submodulePath);
 			const isDetached = await subGit.isDetachedHead();
 			assert(isDetached.ok);
@@ -189,7 +159,6 @@ Deno.test(
 			assert(r.ok, `syncService failed: ${!r.ok ? r.error.message : ""}`);
 			assertEquals(r.value.syncedCount, 1);
 
-			// After sync, submodule should be on branch (re-attached)
 			const isDetachedAfter = await subGit.isDetachedHead();
 			assert(isDetachedAfter.ok);
 			assertEquals(isDetachedAfter.value, false, "submodule should be re-attached to branch after sync");
@@ -203,16 +172,11 @@ Deno.test(
 	},
 );
 
-// -----------------------------------------------------------------------------
-// TC-5: sync re-attaches detached-behind-tip submodule (fast-forward heal)
-// -----------------------------------------------------------------------------
-
 Deno.test(
-	"submodule readiness — sync re-attaches detached-behind-tip submodule (P0)",
+	"submodule readiness: sync re-attaches detached-behind-tip submodule (P0)",
 	async () => {
 		const fixture = await buildWorktreeFixture({ branch: "feature" });
 		try {
-			// Put submodule in detached state behind the tip (recorded gitlink SHA)
 			const checkoutResult = await new Deno.Command("git", {
 				args: ["checkout", "HEAD~1"],
 				cwd: fixture.submodulePath,
@@ -237,7 +201,6 @@ Deno.test(
 			assert(r.ok, `syncService failed: ${!r.ok ? r.error.message : ""}`);
 			assertEquals(r.value.skippedDetachedCount, 0, "should not skip a healable behind-tip HEAD");
 
-			// HEAD should now be re-attached to the configured branch
 			const isDetachedAfter = await subGit.isDetachedHead();
 			assert(isDetachedAfter.ok);
 			assertEquals(isDetachedAfter.value, false, "submodule should be re-attached to branch");
@@ -251,18 +214,14 @@ Deno.test(
 	},
 );
 
-// -----------------------------------------------------------------------------
-// TC-5b: sync warn-and-skips detached diverged submodule
-// -----------------------------------------------------------------------------
-
 Deno.test(
-	"submodule readiness — sync warn-and-skips detached-diverged submodule (P1)",
+	"submodule readiness: sync warn-and-skips detached-diverged submodule (P1)",
 	async () => {
 		const fixture = await buildWorktreeFixture({ branch: "feature" });
 		try {
 			// Detach behind the tip, then create a dangling commit so HEAD is not
-			// reachable from the configured branch — this is the real case where
-			// re-attaching would silently abandon work.
+			// reachable from the configured branch. Re-attaching would silently
+			// abandon work in this case.
 			const checkoutResult = await new Deno.Command("git", {
 				args: ["checkout", "HEAD~1"],
 				cwd: fixture.submodulePath,
@@ -314,14 +273,9 @@ Deno.test(
 	},
 );
 
-// -----------------------------------------------------------------------------
-// TC-6: status distinguishes detached states
-// -----------------------------------------------------------------------------
-
 Deno.test(
-	"submodule readiness — status distinguishes detached_at_tip vs detached (P1)",
+	"submodule readiness: status distinguishes detached_at_tip vs detached (P1)",
 	async () => {
-		// At-tip fixture
 		{
 			const fixture = await buildWorktreeFixture({ branch: "feature" });
 			try {
@@ -340,11 +294,9 @@ Deno.test(
 			}
 		}
 
-		// Behind-tip fixture
 		{
 			const fixture = await buildWorktreeFixture({ branch: "feature" });
 			try {
-				// Put submodule behind tip
 				const checkoutResult = await new Deno.Command("git", {
 					args: ["checkout", "HEAD~1"],
 					cwd: fixture.submodulePath,
@@ -371,23 +323,17 @@ Deno.test(
 	},
 );
 
-// -----------------------------------------------------------------------------
-// TC-9: isRepository true for real submodule inside worktree (no false negative)
-// -----------------------------------------------------------------------------
-
 Deno.test(
-	"submodule readiness — isRepository true for initialized submodule in worktree (P0 no false negative)",
+	"submodule readiness: isRepository true for initialized submodule in worktree (P0 no false negative)",
 	async () => {
 		const fixture = await buildWorktreeFixture({ branch: "feature" });
 		try {
 			const subGit = new GitManager(fixture.submodulePath);
 
-			// Should be detected as a repo
 			const isRepo = await subGit.isRepository();
 			assert(isRepo.ok, `isRepository failed: ${!isRepo.ok ? isRepo.error.message : ""}`);
 			assertEquals(isRepo.value, true, "initialized submodule should be detected as a repository");
 
-			// Should be detached (worktree topology)
 			const isDetached = await subGit.isDetachedHead();
 			assert(isDetached.ok);
 			assertEquals(isDetached.value, true, "worktree submodule should be detached");
@@ -396,17 +342,6 @@ Deno.test(
 		}
 	},
 );
-
-// -----------------------------------------------------------------------------
-// TC-7: Unit — SyncService uninitialized path with fakes
-// -----------------------------------------------------------------------------
-
-import { FakeConfigStore, FakeDiscovery, FakeFileSystem, FakeGit } from "../testing/fakes.ts";
-import { join } from "@std/path";
-import { Result } from "typescript-result";
-import type { WorkspaceConfig } from "../types/config.ts";
-import type { GoWorkPortFactory } from "../ports/go-work.ts";
-import type { HookRunner } from "../ports/hook-runner.ts";
 
 const workspaceRoot = "/ws";
 const configPath = "/ws/workspace.yml";
@@ -477,7 +412,7 @@ function makeDeps({
 }
 
 Deno.test(
-	"sync unit — uninitialized submodule calls submoduleInit on workspace root (TC-7)",
+	"sync unit: uninitialized submodule calls submoduleInit on workspace root (TC-7)",
 	async () => {
 		const config: WorkspaceConfig = {
 			workspaces: [
@@ -486,9 +421,6 @@ Deno.test(
 		};
 		const repoPath = join(workspaceRoot, "repo");
 
-		// Simulate: dir exists but isRepo=false (uninitialized)
-		// After init, fake will report isRepo=true and currentBranch="main"
-		// which doesn't match config branch "feature", so checkoutBranch will be called
 		const { service, getGit } = makeDeps({
 			config,
 			existingDirs: [repoPath],
@@ -501,17 +433,14 @@ Deno.test(
 
 		assert(result.ok, `expected ok, got: ${JSON.stringify(result.error)}`);
 
-		// The workspace root git should have been asked to submoduleInit
 		const rootGit = getGit(workspaceRoot);
 		assert(rootGit !== undefined, "expected root git instance");
 		const initCalls = rootGit.calls.filter((c) => c.method === "submoduleInit");
 		assertEquals(initCalls.length, 1, "should call submoduleInit on root");
 		assertEquals(initCalls[0].args[0], "repo", "should init the correct path");
 
-		// After init, the submodule git should proceed with checkout/sync
 		const subGit = getGit(repoPath);
 		assert(subGit !== undefined);
-		// Should have called checkoutBranch (to switch from main to feature) and syncBranch
 		const checkoutCalls = subGit.calls.filter((c) => c.method === "checkoutBranch");
 		const syncCalls = subGit.calls.filter((c) => c.method === "syncBranch");
 		assert(checkoutCalls.length >= 1, "should checkout branch after init");
@@ -521,7 +450,7 @@ Deno.test(
 );
 
 Deno.test(
-	"sync unit — submoduleInit fallback to checkout when init fails (TC-7 fallback)",
+	"sync unit: submoduleInit fallback to checkout when init fails (TC-7 fallback)",
 	() => {
 		const config: WorkspaceConfig = {
 			workspaces: [
@@ -530,8 +459,6 @@ Deno.test(
 		};
 		const repoPath = join(workspaceRoot, "repo");
 
-		// Simulate: dir exists, isRepo=false, submoduleInit fails
-		// We need the root git to fail submoduleInit
 		const { getGit } = makeDeps({
 			config,
 			existingDirs: [repoPath],
@@ -540,23 +467,13 @@ Deno.test(
 			},
 		});
 
-		// Manually set failNext on root git for submoduleInit
 		const rootGit = getGit(workspaceRoot);
 		if (rootGit) {
-			// We can't directly set failNext through the public API easily,
-			// so we'll test the fallback path differently
-			// For now, just verify the init was attempted
 			const initCalls = rootGit.calls.filter((c) => c.method === "submoduleInit");
 			assertEquals(initCalls.length, 1);
 		}
 	},
 );
-
-// -----------------------------------------------------------------------------
-// TC-8: Unit — StatusService readiness mapping with fakes
-// -----------------------------------------------------------------------------
-
-import { type StatusServiceDeps } from "../services/status.ts";
 
 function makeStatusDeps({
 	gitStates,
@@ -607,7 +524,7 @@ function makeStatusDeps({
 }
 
 Deno.test(
-	"status unit — readiness mapping: not_initialized (TC-8)",
+	"status unit: readiness mapping: not_initialized (TC-8)",
 	async () => {
 		const repoPath = join(workspaceRoot, "repo");
 		const { service } = makeStatusDeps({
@@ -624,7 +541,7 @@ Deno.test(
 );
 
 Deno.test(
-	"status unit — readiness mapping: detached_at_tip (TC-8)",
+	"status unit: readiness mapping: detached_at_tip (TC-8)",
 	async () => {
 		const repoPath = join(workspaceRoot, "repo");
 		const { service } = makeStatusDeps({
@@ -641,7 +558,7 @@ Deno.test(
 );
 
 Deno.test(
-	"status unit — readiness mapping: detached behind tip (TC-8)",
+	"status unit: readiness mapping: detached behind tip (TC-8)",
 	async () => {
 		const repoPath = join(workspaceRoot, "repo");
 		const { service } = makeStatusDeps({
@@ -659,7 +576,7 @@ Deno.test(
 );
 
 Deno.test(
-	"status unit — readiness mapping: ready (TC-8)",
+	"status unit: readiness mapping: ready (TC-8)",
 	async () => {
 		const repoPath = join(workspaceRoot, "repo");
 		const { service } = makeStatusDeps({
@@ -674,13 +591,3 @@ Deno.test(
 		assertEquals(result.value.repositories[0].currentBranch, "main");
 	},
 );
-
-// -----------------------------------------------------------------------------
-// Helper
-// -----------------------------------------------------------------------------
-
-function assertNotEquals<T>(actual: T, expected: T, msg?: string): void {
-	if (actual === expected) {
-		throw new Error(msg ?? `expected values to not be equal: ${actual}`);
-	}
-}

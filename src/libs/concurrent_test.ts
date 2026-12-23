@@ -51,9 +51,6 @@ Deno.test("processConcurrentlyWithResults: results preserve input order", async 
 });
 
 Deno.test("processConcurrentlyWithResults: slow item does not convoy later fast items", async () => {
-	// Item durations: one slow (index 0, 400ms) and four fast (10ms each).
-	// Concurrency 2 means the second slot should drain fast items while the
-	// slow item occupies the first slot.
 	const items = [
 		{ duration: 400, index: 0 },
 		{ duration: 10, index: 1 },
@@ -81,10 +78,8 @@ Deno.test("processConcurrentlyWithResults: slow item does not convoy later fast 
 		assert(result.ok);
 	}
 
-	// Wall time should be dominated by the slow item, not by batch stalls.
 	assert(elapsed < 500, `expected elapsed < 500ms, got ${elapsed}ms`);
 
-	// All fast items should start before the slow item finishes.
 	for (let i = 1; i < startTimes.length; i++) {
 		assert(startTimes[i] < 400, `expected fast item ${i} to start before slow item finished, started at ${startTimes[i]}ms`);
 	}
@@ -93,9 +88,7 @@ Deno.test("processConcurrentlyWithResults: slow item does not convoy later fast 
 Deno.test("processConcurrently: returns first error and stops starting new items", async () => {
 	const processed: number[] = [];
 
-	// Make the failing item finish first so the failure is observed while the
-	// first item is still in flight. This keeps the test deterministic: items
-	// after the failure that had not started must never be processed.
+	// Item 1 fails while item 0 is in flight; items 2-4 must never start.
 	const items = [
 		{ label: "ok-slow", duration: 50, index: 0 },
 		{ label: "fail-fast", duration: 10, index: 1 },
@@ -120,8 +113,6 @@ Deno.test("processConcurrently: returns first error and stops starting new items
 	assertFalse(result.ok, "expected an error result");
 	assertEquals(result.error.message, "intentional failure");
 
-	// Items 0 and 1 started immediately. Once item 1 failed, no further items
-	// should have been picked up.
 	assert(processed.includes(0), "expected item 0 to have started");
 	assert(processed.includes(1), "expected item 1 to have started");
 	for (let i = 2; i <= 4; i++) {

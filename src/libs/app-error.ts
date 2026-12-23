@@ -1,8 +1,4 @@
-/**
- * Stable application error codes used across workspace-manager.
- *
- * Keep in sync with AGENTS.md §4 (Error Handling).
- */
+/** Stable application error codes. Keep in sync with AGENTS.md §4 (Error Handling). */
 export const AppErrorCode = {
 	CONFIG_NOT_FOUND: "CONFIG_NOT_FOUND",
 	CONFIG_INVALID: "CONFIG_INVALID",
@@ -30,11 +26,7 @@ export type AppErrorOptions = {
 	context?: Record<string, unknown>;
 };
 
-/**
- * Sentinel application error with a stable machine code.
- *
- * All fallible application and domain code returns AppError via Result.
- */
+/** Sentinel application error with a stable machine code. */
 export class AppError extends Error {
 	readonly code: AppErrorCode;
 	override cause?: Error;
@@ -49,17 +41,14 @@ export class AppError extends Error {
 	}
 }
 
-/** Convenience factory for AppError. */
 export function appError(code: AppErrorCode, message: string, options?: AppErrorOptions): AppError {
 	return new AppError(code, message, options);
 }
 
-/** Wrap an existing Error as an AppError while preserving the original cause. */
 export function wrapAppError(code: AppErrorCode, message: string, cause: Error, context?: Record<string, unknown>): AppError {
 	return new AppError(code, message, { cause, context });
 }
 
-/** Type guard for AppError. */
 export function isAppError(err: unknown): err is AppError {
 	return err instanceof AppError;
 }

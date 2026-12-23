@@ -8,7 +8,7 @@ import type { GitPort, GitPortFactory } from "../ports/git.ts";
 import type { GoWorkPortFactory } from "../ports/go-work.ts";
 import type { HookContext, HookExecutionResult, HookRunner } from "../ports/hook-runner.ts";
 import type { WorkspaceDiscoveryOptions, WorkspaceDiscoveryPort } from "../ports/workspace-discovery.ts";
-import type { WorkspaceConfigItem } from "../types/config.ts";
+import type { PostSyncHook, WorkspaceConfigItem } from "../types/config.ts";
 import { blue, green, red, yellow } from "@std/fmt/colors";
 import { getDefaultConcurrency } from "../libs/env.ts";
 import { WorkspaceManager } from "./workspace-manager.ts";
@@ -138,7 +138,6 @@ export class SyncService {
 		if (activeWorkspaces.length > 0) {
 			const syncStart = performance.now();
 
-			// Phase A: classify active workspaces into pending init and ready
 			const classifyResults = await processConcurrentlyWithResults(
 				activeWorkspaces,
 				async (workspace) => await this.classifyWorkspace(workspace, workspaceRoot),
@@ -155,7 +154,6 @@ export class SyncService {
 				}
 			}
 
-			// Phase B: one batched init for all pending submodules registered in .gitmodules
 			if (pendingInit.length > 0) {
 				const rootGit = this.deps.gitFactory(workspaceRoot);
 				const pendingPaths = pendingInit.map((workspace) => workspace.path);
@@ -165,7 +163,6 @@ export class SyncService {
 					console.log(yellow(`⚠️  Batch submodule initialization failed for some paths; handling individually...`));
 				}
 
-				// Phase C: re-verify each pending path and fall back to checkout for those still missing
 				const verifyResults = await processConcurrentlyWithResults(
 					pendingInit,
 					async (workspace) => await this.checkoutIfMissing(workspace, workspaceRoot, workspaceManager),
@@ -228,17 +225,16 @@ export class SyncService {
 			report.globalHookResults = globalHooksResult.value;
 		}
 
-		const workspacesWithHooks = activeWorkspaces.filter((w) => w.postSyncHooks?.length);
+		const workspacesWithHooks = activeWorkspaces.filter((w): w is WorkspaceConfigItem & { postSyncHooks: PostSyncHook[] } => w.postSyncHooks !== undefined && w.postSyncHooks.length > 0);
 		if (workspacesWithHooks.length > 0) {
 			console.log(blue(`Executing workspace-specific post-sync hooks for ${workspacesWithHooks.length} workspaces...`));
 
-			// Workspace hooks run one workspace at a time (in config order): hook children
-			// inherit the terminal, so concurrent children would interleave output and
-			// fight over stdin.
+			// Hook children inherit the terminal; concurrent execution would interleave
+			// output and fight over stdin, so workspaces run sequentially in config order.
 			for (const workspace of workspacesWithHooks) {
-				console.log(blue(`Executing ${workspace.postSyncHooks!.length} hooks for ${workspace.path}...`));
+				console.log(blue(`Executing ${workspace.postSyncHooks.length} hooks for ${workspace.path}...`));
 
-				const result = await hookExecutor.executeHooks(workspace.postSyncHooks!, { root: workspaceRoot, path: workspace.path });
+				const result = await hookExecutor.executeHooks(workspace.postSyncHooks, { root: workspaceRoot, path: workspace.path });
 
 				if (!result.ok) {
 					return Result.error(result.error);
@@ -323,7 +319,6 @@ export class SyncService {
 	): Promise<Result<{ skippedDetached: boolean; updated: boolean }, AppError>> {
 		const workspacePath = workspaceDirectory(workspaceRoot, workspace.path);
 
-		// Branch 1: Dir missing → checkout path
 		const dir = await this.deps.fileSystem.isDir(workspacePath);
 		if (!dir.ok) {
 			console.log(yellow(`📥 Checking out workspace: ${workspace.path}`));
@@ -343,7 +338,6 @@ export class SyncService {
 			return Result.error(isGitRepo.error);
 		}
 
-		// Branch 2: Dir exists but isRepository() false → uninitialized submodule
 		if (!isGitRepo.value) {
 			console.log(yellow(`📥 Initializing submodule: ${workspace.path}`));
 
@@ -351,7 +345,6 @@ export class SyncService {
 			const initResult = await rootGit.submoduleInit(workspace.path);
 
 			if (!initResult.ok) {
-				// Fallback: submodule not in .gitmodules → try full checkout
 				console.log(yellow(`⚠️  submodule init failed for ${workspace.path}, falling back to checkout...`));
 				const checkout = await workspaceManager.checkoutWorkspace(workspace.url, workspace.path, workspace.branch);
 				if (!checkout.ok) {
@@ -363,10 +356,8 @@ export class SyncService {
 			}
 
 			console.log(green(`✅ Initialized submodule: ${workspace.path}`));
-			// Fall through to continue with detached check, branch check, sync
 		}
 
-		// Branch 3: Repo exists (or was just initialized), get branch state in one call
 		const branchStateResult = await subGit.getBranchState();
 		if (!branchStateResult.ok) {
 			console.log(red(`❌ Failed to check branch state: ${workspace.path}: ${branchStateResult.error.message}`));
@@ -376,10 +367,9 @@ export class SyncService {
 		let currentBranch: string;
 
 		if (branchState.detached) {
-			// Heal detached HEAD when HEAD is at or behind the configured branch tip.
-			// In worktree/submodule setups, git pins HEAD at the recorded gitlink SHA,
-			// which is an ancestor of the branch tip; re-attaching is a pure fast-forward.
-			// Only skip when HEAD has commits not on the branch (true divergence).
+			// In worktree/submodule setups git pins HEAD at the recorded gitlink SHA,
+			// an ancestor of the branch tip. Re-attaching is a fast-forward unless HEAD
+			// has commits not on the branch.
 			const behind = await subGit.isHeadBehindBranch(workspace.branch);
 			if (!behind.ok) {
 				console.log(red(`❌ Failed to check branch ancestry: ${workspace.path}: ${behind.error.message}`));
@@ -393,17 +383,13 @@ export class SyncService {
 					console.log(red(`❌ Failed to re-attach ${workspace.path}: ${checkout.error.message}`));
 					return Result.error(checkout.error);
 				}
-				// Re-fetch branch state after re-attachment (same as previous getCurrentBranch re-check).
 				const afterHeal = await subGit.getBranchState();
 				if (!afterHeal.ok) {
 					console.log(red(`❌ Failed to check branch state after re-attachment: ${workspace.path}: ${afterHeal.error.message}`));
 					return Result.error(afterHeal.error);
 				}
 				currentBranch = afterHeal.value.branch ?? workspace.branch;
-				// Continue into branch mismatch check + dirty-check + pull
 			} else {
-				// Detached with commits not on the configured branch
-				// WARN-AND-SKIP: never silently abandon commits
 				const headSha = await subGit.getHeadSha();
 				const shortSha = headSha.ok ? headSha.value.slice(0, 7) : "unknown";
 
@@ -411,14 +397,12 @@ export class SyncService {
 					`⚠️  ${workspace.path} is detached @${shortSha} with commits not on ${workspace.branch} — skipping. Run 'git -C ${workspacePath} status' to inspect.`,
 				));
 
-				// Skip is NOT a failure; increment skippedDetachedCount
 				return Result.ok({ skippedDetached: true, updated: false });
 			}
 		} else {
 			currentBranch = branchState.branch ?? workspace.branch;
 		}
 
-		// Branch 4: On branch (or just re-attached, or just initialized) → ensure correct branch
 		if (currentBranch !== workspace.branch) {
 			console.log(yellow(`🔄 Switching branch for ${workspace.path} from ${currentBranch} to ${workspace.branch}`));
 			const checkout = await subGit.checkoutBranch(workspace.branch);

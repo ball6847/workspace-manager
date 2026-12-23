@@ -11,7 +11,7 @@ export class HookExecutor implements HookRunner {
 		const startTime = Date.now();
 
 		const substitutedCmd = this._substituteVariables(hook.cmd, context);
-		const substitutedWorkDir = hook.workDir ? this._substituteVariables([hook.workDir], context)[0] : context.root;
+		const substitutedWorkDir = hook.workDir ? this._substituteVariable(hook.workDir, context) : context.root;
 
 		console.log(blue(`Running hook: ${substitutedCmd.join(" ")}`));
 
@@ -24,8 +24,7 @@ export class HookExecutor implements HookRunner {
 			args: substitutedCmd.slice(1),
 			cwd: substitutedWorkDir,
 			env,
-			// Hooks inherit the terminal: interactive commands (prompts) can read stdin
-			// and output streams live with colors, exactly as if run by the user.
+			// Inherit stdio so hooks can prompt interactively and stream output live.
 			stdin: "inherit",
 			stdout: "inherit",
 			stderr: "inherit",
@@ -33,11 +32,9 @@ export class HookExecutor implements HookRunner {
 
 		const timeout = hook.timeout || 60000;
 
-		// Spawn the process
 		const child = command.spawn();
 
-		// Create a timeout promise that kills the process. With inherited stdio there is
-		// no child.output() fallback, so we race against child.status directly.
+		// With inherited stdio there is no child.output() fallback, so race against child.status.
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const timeoutPromise = new Promise<never>((_, reject) => {
 			timer = setTimeout(() => {
@@ -46,40 +43,35 @@ export class HookExecutor implements HookRunner {
 			}, timeout);
 		});
 
-		// Wait for process to complete OR timeout using functional error handling
 		const raceResult = await Result.fromAsyncCatching(() => Promise.race([child.status, timeoutPromise]));
 
-		// Timer is no longer needed once the race has settled (no-op if it already fired).
 		if (timer !== undefined) {
 			clearTimeout(timer);
 		}
 
-		// Handle timeout case separately from other errors
-		if (raceResult.error && raceResult.error.message.includes("timed out")) {
-			return Result.error(new AppError(AppErrorCode.HOOK_FAILED, raceResult.error.message, { cause: raceResult.error }));
-		}
-
 		if (!raceResult.ok) {
+			if (raceResult.error.message.includes("timed out")) {
+				return Result.error(new AppError(AppErrorCode.HOOK_FAILED, raceResult.error.message, { cause: raceResult.error }));
+			}
 			return Result.error(
 				new AppError(AppErrorCode.HOOK_FAILED, `Hook execution failed: ${raceResult.error}`, { cause: raceResult.error }),
 			);
 		}
 
-		const duration = Date.now() - startTime;
+		const durationMs = Date.now() - startTime;
 		const status = raceResult.value;
 
 		if (this._debug) {
-			console.log(gray(`Hook completed in ${duration}ms`));
+			console.log(gray(`Hook completed in ${durationMs}ms`));
 		}
 
 		const executionResult: HookExecutionResult = {
 			success: status.success,
 			exitCode: status.code,
-			duration,
+			durationMs,
 		};
 
 		if (!status.success) {
-			// stderr was already streamed live to the terminal; no re-print here.
 			console.log(yellow(`Hook exited with non-zero status: ${status.code}`));
 		}
 
@@ -100,14 +92,16 @@ export class HookExecutor implements HookRunner {
 		return Result.ok(results);
 	}
 
-	private _substituteVariables(values: string[], context: HookContext): string[] {
+	private _substituteVariable(value: string, context: HookContext): string {
 		const keys: (keyof typeof context)[] = ["root", "path"];
-		return values.map((value) => {
-			let result = value;
-			for (const key of keys) {
-				result = result.replace(new RegExp(`\\{${key}\\}`, "g"), context[key]);
-			}
-			return result;
-		});
+		let result = value;
+		for (const key of keys) {
+			result = result.replace(new RegExp(`\\{${key}\\}`, "g"), context[key]);
+		}
+		return result;
+	}
+
+	private _substituteVariables(values: string[], context: HookContext): string[] {
+		return values.map((value) => this._substituteVariable(value, context));
 	}
 }

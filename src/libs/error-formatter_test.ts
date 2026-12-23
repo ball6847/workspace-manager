@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert";
+import { assert, assertEquals } from "@std/assert";
 import { AppError, AppErrorCode } from "./app-error.ts";
 import { presentCommandError } from "./error-formatter.ts";
 
@@ -22,8 +22,8 @@ Deno.test("presentCommandError prints code for AppError", () => {
 	try {
 		presentCommandError("Sync", new AppError(AppErrorCode.GIT_FAILED, "clone failed"));
 		assertEquals(capture.logs.length, 1);
-		assertEquals(capture.logs[0].includes("[GIT_FAILED]"), true);
-		assertEquals(capture.logs[0].includes("clone failed"), true);
+		assert(capture.logs[0].includes("[GIT_FAILED]"));
+		assert(capture.logs[0].includes("clone failed"));
 	} finally {
 		restore();
 	}
@@ -37,9 +37,9 @@ Deno.test("presentCommandError prints context and cause chain in debug mode", ()
 		const error = new AppError(AppErrorCode.HOOK_FAILED, "hook crashed", { cause, context: { cmd: "lint" } });
 		presentCommandError("Sync", error, { debug: true });
 		assertEquals(capture.logs.length, 3);
-		assertEquals(capture.logs[0].includes("hook crashed"), true);
-		assertEquals(capture.logs[1].includes('"cmd": "lint"'), true);
-		assertEquals(capture.logs[2].includes("network timeout"), true);
+		assert(capture.logs[0].includes("hook crashed"));
+		assert(capture.logs[1].includes('"cmd": "lint"'));
+		assert(capture.logs[2].includes("network timeout"));
 	} finally {
 		restore();
 	}

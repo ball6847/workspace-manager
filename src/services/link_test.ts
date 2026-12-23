@@ -25,7 +25,6 @@ function makeDeps(fs: FakeFileSystem, confirmer: FakeConfirmer, config: Workspac
 		deps,
 		run: async (input?: Partial<LinkInput>) => {
 			const result = await service.run({ ...input });
-			// Widen type for test assertions
 			return result as Result<LinkReport, unknown>;
 		},
 	};
@@ -69,7 +68,6 @@ Deno.test("TC-201: happy path — create file and directory links", async () => 
 		assertEquals(result.value.skippedCount, 0);
 	}
 
-	// Inspect createSymlink calls
 	const symlinkCalls = fs.calls.filter((c) => c.method === "createSymlink");
 	assertEquals(symlinkCalls.length, 3);
 
@@ -78,11 +76,9 @@ Deno.test("TC-201: happy path — create file and directory links", async () => 
 	assert(targets.includes("../../prompt/BACKEND.md"));
 	assert(targets.includes("../../../../prompt/BACKEND.md"));
 
-	// ensureDir called for config/deep parent
 	const ensureDirCalls = fs.calls.filter((c) => c.method === "ensureDir");
 	assert(ensureDirCalls.length >= 1);
 
-	// No confirm calls
 	assertEquals(confirmer.messages.length, 0);
 });
 
@@ -133,7 +129,6 @@ Deno.test("TC-202: all-or-nothing — one missing source aborts everything", asy
 		assert(violations.length > 0);
 	}
 
-	// No mutations
 	const mutatingCalls = fs.calls.filter((c) => ["createSymlink", "remove", "ensureDir"].includes(c.method));
 	assertEquals(mutatingCalls.length, 0);
 });
@@ -143,8 +138,8 @@ Deno.test("TC-203: real directory at destination aborts run", async () => {
 		new Map<string, FakeFsEntry>([
 			["/ws", { kind: "dir" }],
 			["/ws/projects/repo1", { kind: "dir" }],
-			["/ws/projects/repo1/.agents", { kind: "dir" }], // real dir at destination
-			["/ws/.agents", { kind: "dir" }], // source exists
+			["/ws/projects/repo1/.agents", { kind: "dir" }],
+			["/ws/.agents", { kind: "dir" }],
 		]),
 	);
 
@@ -172,7 +167,6 @@ Deno.test("TC-203: real directory at destination aborts run", async () => {
 		assertEquals(result.error.code, AppErrorCode.LINK_VALIDATION_FAILED);
 	}
 
-	// No mutations, no confirm calls
 	const mutatingCalls = fs.calls.filter((c) => ["createSymlink", "remove", "ensureDir"].includes(c.method));
 	assertEquals(mutatingCalls.length, 0);
 	assertEquals(confirmer.messages.length, 0);
@@ -183,8 +177,8 @@ Deno.test("TC-204: conflicting real file — user confirms overwrite", async () 
 		new Map<string, FakeFsEntry>([
 			["/ws", { kind: "dir" }],
 			["/ws/projects/repo1", { kind: "dir" }],
-			["/ws/projects/repo1/AGENT.md", { kind: "file" }], // real file at destination
-			["/ws/prompt/BACKEND.md", { kind: "file" }], // source exists
+			["/ws/projects/repo1/AGENT.md", { kind: "file" }],
+			["/ws/prompt/BACKEND.md", { kind: "file" }],
 		]),
 	);
 
@@ -212,12 +206,10 @@ Deno.test("TC-204: conflicting real file — user confirms overwrite", async () 
 		assertEquals(result.value.skippedCount, 0);
 	}
 
-	// remove called before createSymlink
 	const removeCalls = fs.calls.filter((c) => c.method === "remove");
 	assertEquals(removeCalls.length, 1);
 	assertEquals(removeCalls[0].args[0], "/ws/projects/repo1/AGENT.md");
 
-	// Confirm message mentions destination
 	assert(confirmer.messages.length > 0);
 	assert(confirmer.messages[0].includes("AGENT.md"));
 });
@@ -245,8 +237,8 @@ Deno.test("TC-205: conflicting real file — user declines", async () => {
 				isGolang: false,
 				active: true,
 				link: {
-					"AGENT.md": "prompt/BACKEND.md", // conflicts → user declines
-					"OTHER.md": "other/source.md", // missing → should be created
+					"AGENT.md": "prompt/BACKEND.md",
+					"OTHER.md": "other/source.md",
 				},
 			},
 		],
@@ -261,7 +253,6 @@ Deno.test("TC-205: conflicting real file — user declines", async () => {
 		assertEquals(result.value.linkedCount, 1);
 	}
 
-	// First destination should NOT have been removed
 	const removeCalls = fs.calls.filter((c) => c.method === "remove");
 	assertEquals(removeCalls.length, 0);
 });
@@ -300,7 +291,6 @@ Deno.test("TC-206: already-correct symlink is counted as linked (idempotent)", a
 		assertEquals(result.value.skippedCount, 0);
 	}
 
-	// Zero mutating calls, zero confirm calls
 	const mutatingCalls = fs.calls.filter((c) => ["createSymlink", "remove", "ensureDir"].includes(c.method));
 	assertEquals(mutatingCalls.length, 0);
 	assertEquals(confirmer.messages.length, 0);
@@ -339,7 +329,6 @@ Deno.test("TC-207: symlink pointing elsewhere prompts for replacement", async ()
 		assertEquals(result.value.linkedCount, 1);
 	}
 
-	// remove + createSymlink called
 	const removeCalls = fs.calls.filter((c) => c.method === "remove");
 	assertEquals(removeCalls.length, 1);
 	const symlinkCalls = fs.calls.filter((c) => c.method === "createSymlink");
@@ -379,7 +368,6 @@ Deno.test("TC-208: missing submodule directory warns and skips", async () => {
 		],
 	};
 
-	// Capture console output
 	const logs: string[] = [];
 	const originalLog = console.log;
 	console.log = (...args: string[]) => logs.push(args.join(" "));
@@ -395,7 +383,6 @@ Deno.test("TC-208: missing submodule directory warns and skips", async () => {
 		assertEquals(result.value.linkedCount, 1);
 	}
 
-	// Warning mentions sync
 	const warning = logs.find((l) => l.includes("sync"));
 	assert(warning !== undefined);
 });
@@ -432,7 +419,6 @@ Deno.test("TC-209: no linkable workspaces returns zeroed report", async () => {
 		assertEquals(result.value.skippedWorkspaceCount, 0);
 	}
 
-	// No FS calls
 	assertEquals(fs.calls.length, 0);
 });
 
@@ -468,7 +454,6 @@ Deno.test("TC-210: invalid link paths surface as CONFIG_INVALID", async () => {
 		assertEquals(result.error.code, AppErrorCode.CONFIG_INVALID);
 	}
 
-	// No mutating FS calls
 	const mutatingCalls = fs.calls.filter((c) => ["createSymlink", "remove", "ensureDir"].includes(c.method));
 	assertEquals(mutatingCalls.length, 0);
 });

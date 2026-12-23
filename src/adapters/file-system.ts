@@ -7,7 +7,7 @@ export class DenoFileSystem implements FileSystemPort {
 		const stat = await Result.fromAsyncCatching(() => Deno.stat(path));
 		if (!stat.ok) {
 			return Result.error(
-				new AppError(AppErrorCode.PATH_INVALID, `directory is not exist: ${path}`, { cause: stat.error }),
+				new AppError(AppErrorCode.PATH_INVALID, `directory does not exist: ${path}`, { cause: stat.error }),
 			);
 		}
 		if (!stat.value.isDirectory) {
@@ -16,20 +16,15 @@ export class DenoFileSystem implements FileSystemPort {
 		return Result.ok();
 	}
 
-	/**
-	 * Check if directory is empty (contains no files or only hidden files)
-	 * @param dirPath - Directory path to check
-	 * @returns Result with boolean indicating if directory is empty
-	 */
+	/** True when the directory contains no entries besides dotfiles. */
 	async isDirectoryEmpty(dirPath: string): Promise<Result<boolean, AppError>> {
 		return await Result.fromAsyncCatching(async () => {
 			for await (const entry of Deno.readDir(dirPath)) {
-				// Skip hidden files like .git
 				if (!entry.name.startsWith(".")) {
-					return false; // Found a non-hidden file, directory is not empty
+					return false;
 				}
 			}
-			return true; // No non-hidden files found, directory is empty
+			return true;
 		}).mapError(
 			(error) => new AppError(AppErrorCode.INTERNAL, `Failed to check if directory is empty`, { cause: error }),
 		);
@@ -67,14 +62,4 @@ export class DenoFileSystem implements FileSystemPort {
 			(error) => new AppError(AppErrorCode.FS_FAILED, `ensureDir failed: ${path}`, { cause: error }),
 		);
 	}
-}
-
-const defaultFileSystem = new DenoFileSystem();
-
-export function isDir(path: string): Promise<Result<void, AppError>> {
-	return defaultFileSystem.isDir(path);
-}
-
-export function isDirectoryEmpty(dirPath: string): Promise<Result<boolean, AppError>> {
-	return defaultFileSystem.isDirectoryEmpty(dirPath);
 }

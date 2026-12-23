@@ -46,14 +46,12 @@ Deno.test("TC-U102: re-exported getLinkableWorkspaces filters correctly", () => 
 });
 
 Deno.test("TC-U103: re-exported validateLinkMap validates correctly", () => {
-	// Invalid: absolute path
 	const badResult = validateLinkMap({ ".agents": "/absolute/path" });
 	assertFalse(badResult.ok);
 	if (!badResult.ok) {
 		assertEquals(badResult.error.code, AppErrorCode.CONFIG_INVALID);
 	}
 
-	// Valid map
 	const goodResult = validateLinkMap({ ".agents": ".agents", "AGENT.md": "prompt/BACKEND.md" });
 	assert(goodResult.ok);
 });

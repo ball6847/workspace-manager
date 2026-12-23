@@ -16,7 +16,6 @@ Deno.test("getDefaultConcurrency: returns 8 when WM_CONCURRENCY is not set", asy
 });
 
 Deno.test("getDefaultConcurrency: parses WM_CONCURRENCY correctly when valid", async (t) => {
-	// Save original
 	const original = Deno.env.get("WM_CONCURRENCY");
 
 	try {
@@ -35,7 +34,6 @@ Deno.test("getDefaultConcurrency: parses WM_CONCURRENCY correctly when valid", a
 			assertEquals(getDefaultConcurrency(), 1);
 		});
 	} finally {
-		// Restore original
 		if (original !== undefined) {
 			Deno.env.set("WM_CONCURRENCY", original);
 		} else {

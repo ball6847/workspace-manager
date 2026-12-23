@@ -1,4 +1,5 @@
 import { ConfigManager } from "./adapters/config-store.ts";
+import { DenoEditor } from "./adapters/editor.ts";
 import { DenoFileSystem } from "./adapters/file-system.ts";
 import { GitManager } from "./adapters/git.ts";
 import { GoWork } from "./adapters/go-work.ts";
@@ -6,6 +7,7 @@ import { HookExecutor } from "./adapters/hooks.ts";
 import { WorkspaceDiscovery } from "./adapters/workspace-discovery.ts";
 import { CliffyConfirmer } from "./adapters/confirmer.ts";
 import type { ConfigStore } from "./ports/config-store.ts";
+import type { EditorPort } from "./ports/editor.ts";
 import type { FileSystemPort } from "./ports/file-system.ts";
 import type { GitPortFactory } from "./ports/git.ts";
 import type { GoAvailabilityPort, GoWorkPortFactory } from "./ports/go-work.ts";
@@ -53,9 +55,10 @@ export function createAppContext(options?: BootstrapOptions): AppContext {
 
 	const fileSystem = new DenoFileSystem();
 	const goAvailability = new GoWork();
+	const editor: EditorPort = new DenoEditor();
 
 	const createConfigStore = (configPath: string) => new ConfigManager(configPath);
-	const createDiscovery = (opts: WorkspaceDiscoveryOptions) => new WorkspaceDiscovery({ ...opts, startDir: opts.startDir ?? startDir });
+	const createDiscovery = (opts: WorkspaceDiscoveryOptions) => new WorkspaceDiscovery({ ...opts, startDir: opts.startDir ?? startDir }, fileSystem);
 	const createHookRunner = (hookDebug?: boolean) => new HookExecutor(hookDebug ?? debug);
 	const gitFactory: GitPortFactory = (cwd: string) => new GitManager(cwd, debug);
 	const goWorkFactory: GoWorkPortFactory = (cwd: string) => new GoWork(cwd);
@@ -106,6 +109,7 @@ export function createAppContext(options?: BootstrapOptions): AppContext {
 		gitFactory,
 		goWorkFactory,
 		fileSystem,
+		editor,
 		createHookRunner,
 	});
 

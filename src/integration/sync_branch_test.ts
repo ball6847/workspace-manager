@@ -1,20 +1,7 @@
-/**
- * Integration tests for GitManager.syncBranch().
- *
- * Covers:
- * - P0: up-to-date branch performs no merge and returns { updated: false }
- * - P0: behind branch fast-forwards and returns { updated: true }
- * - P0: diverged histories return GIT_FAILED, leave HEAD unchanged, no MERGE_HEAD
- */
-
 import { assert, assertEquals } from "@std/assert";
 import { buildNormalFixture } from "./git_fixture.ts";
 import { GitManager } from "../adapters/git.ts";
 import { AppErrorCode } from "../libs/app-error.ts";
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 async function runGit(cwd: string, args: string[]): Promise<void> {
 	const output = await new Deno.Command("git", {
@@ -46,8 +33,7 @@ async function gitDir(cwd: string): Promise<string> {
 	}).output();
 	assertEquals(output.success, true, `git rev-parse --git-dir failed in ${cwd}`);
 	const raw = new TextDecoder().decode(output.stdout).trim();
-	// --git-dir may return a relative path (e.g. ".git" or "../.git/modules/sub");
-	// resolve it relative to cwd so Deno.stat works.
+	// --git-dir may return a relative path; resolve it against cwd for Deno.stat.
 	return raw.startsWith("/") ? raw : `${cwd}/${raw}`;
 }
 
@@ -73,12 +59,8 @@ async function mergeHeadExists(cwd: string): Promise<boolean> {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Test Cases
-// ---------------------------------------------------------------------------
-
 Deno.test(
-	"syncBranch — up-to-date branch performs no merge (TC-01)",
+	"syncBranch: up-to-date branch performs no merge (TC-01)",
 	async () => {
 		const fixture = await buildNormalFixture({ branch: "feature" });
 		try {
@@ -101,11 +83,10 @@ Deno.test(
 );
 
 Deno.test(
-	"syncBranch — behind branch fast-forwards (TC-02)",
+	"syncBranch: behind branch fast-forwards (TC-02)",
 	async () => {
 		const fixture = await buildNormalFixture({ branch: "feature" });
 		try {
-			// Pre-condition: reset local branch one commit behind the remote tip.
 			await runGit(fixture.submodulePath, ["reset", "--hard", "HEAD~1"]);
 
 			const git = new GitManager(fixture.submodulePath);
@@ -124,16 +105,14 @@ Deno.test(
 );
 
 Deno.test(
-	"syncBranch — diverged histories error without merging (TC-03)",
+	"syncBranch: diverged histories error without merging (TC-03)",
 	async () => {
 		const fixture = await buildNormalFixture({ branch: "feature" });
 		try {
-			// Local-only commit in the submodule.
 			await configureGitUser(fixture.submodulePath);
 			await createCommit(fixture.submodulePath, "local-only");
 			const headBefore = await gitRevParse(fixture.submodulePath, "HEAD");
 
-			// Remote-only commit in upstream so origin/feature diverges from local.
 			await createCommit(fixture.upstreamDir, "remote-only");
 
 			const git = new GitManager(fixture.submodulePath);

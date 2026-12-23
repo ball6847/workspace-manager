@@ -3,24 +3,22 @@ import { CompletionsCommand } from "@cliffy/command/completions";
 import meta from "../deno.json" with { type: "json" };
 import { addCommand } from "./cmds/add.ts";
 import { enableCommand } from "./cmds/enable.ts";
+import { linkCommand } from "./cmds/link.ts";
 import { openCommand } from "./cmds/open.ts";
 import { saveCommand } from "./cmds/save.ts";
 import { statusCommand } from "./cmds/status.ts";
 import { syncCommand } from "./cmds/sync.ts";
+import { unlinkCommand } from "./cmds/unlink.ts";
 import { updateCommand } from "./cmds/update.ts";
 import { createAppContext } from "./composition.ts";
 import { CommandErrorHandler } from "./libs/command-error-handler.ts";
-import { linkCommand } from "./cmds/link.ts";
-import { unlinkCommand } from "./cmds/unlink.ts";
 import { getDefaultConcurrency } from "./libs/env.ts";
 
-// Create CLI application
 export const cli = new Command()
 	.name("workspace-manager")
 	.version(meta.version)
 	.description("Workspace manager for 7solutions");
 
-// Sync command
 cli
 	.command("sync", "Sync workspace with remote")
 	.option("-c, --config <config:string>", "Workspace config file (auto-discovers if not specified)")
@@ -42,7 +40,6 @@ cli
 		CommandErrorHandler.withExit(result, "Sync", { debug: options.debug });
 	});
 
-// Update command
 cli
 	.command(
 		"update",
@@ -66,7 +63,6 @@ cli
 		CommandErrorHandler.withExit(result, "Update", { debug: options.debug });
 	});
 
-// Enable command
 cli
 	.command("enable", "Enable a disabled workspace repository")
 	.option("-c, --config <config:string>", "Workspace config file (auto-discovers if not specified)")
@@ -89,7 +85,6 @@ cli
 		CommandErrorHandler.withExit(result, "Enable", { debug: options.debug });
 	});
 
-// Save command
 cli
 	.command(
 		"save",
@@ -108,7 +103,6 @@ cli
 		CommandErrorHandler.withExit(result, "Save", { debug: options.debug });
 	});
 
-// Add command
 cli
 	.command(
 		"add [repo] [path]",
@@ -152,7 +146,6 @@ cli
 		CommandErrorHandler.withExit(result, "Add", { debug: options.debug });
 	});
 
-// Status command
 cli
 	.command("status", "Show current workspace status")
 	.alias("s")
@@ -178,7 +171,6 @@ cli
 		CommandErrorHandler.withExit(result, "Status", { debug: options.debug, json: options.json });
 	});
 
-// Open command
 cli
 	.command("open", "Open workspace in configured editor")
 	.alias("o")
@@ -199,7 +191,6 @@ cli
 		CommandErrorHandler.withExit(result, "Open", { debug: options.debug });
 	});
 
-// Link command
 cli
 	.command("link", "Create symlinks from workspace root files into submodules")
 	.option("-c, --config <config:string>", "Workspace config file (auto-discovers if not specified)")
@@ -215,7 +206,6 @@ cli
 		CommandErrorHandler.withExit(result, "Link", { debug: options.debug });
 	});
 
-// Unlink command
 cli
 	.command("unlink", "Remove symlinks created by the link command")
 	.option("-c, --config <config:string>", "Workspace config file (auto-discovers if not specified)")
@@ -231,7 +221,6 @@ cli
 		CommandErrorHandler.withExit(result, "Unlink", { debug: options.debug });
 	});
 
-// Completions command
 cli
 	.command("completions", new CompletionsCommand())
 	.description("Generate shell completions");

@@ -109,7 +109,6 @@ Deno.test("SyncService: missing workspace dir → calls checkout (submoduleAdd)"
 			{ url: "git@github.com:user/repo.git", path: "repo", branch: "main", isGolang: false, active: true },
 		],
 	};
-	// No existing dirs → directory does not exist → checkout path
 	const { service, hookRunner } = makeDeps({ config });
 
 	const result = await service.run({});
@@ -117,7 +116,6 @@ Deno.test("SyncService: missing workspace dir → calls checkout (submoduleAdd)"
 	assert(result.ok, `expected ok, got: ${JSON.stringify(result.error)}`);
 	assertEquals(result.value.syncedCount, 1);
 	assertEquals(result.value.removedCount, 0);
-	// No global hooks configured → no hook calls
 	assertEquals((hookRunner as FakeHookRunner).hooks.length, 0);
 });
 
@@ -312,10 +310,6 @@ Deno.test("SyncService: go.work — active golang paths in use list, inactive in
 	assert(result.ok, `expected ok, got: ${JSON.stringify(result.error)}`);
 	assertEquals(result.value.goWorkspaceSetup, true);
 
-	// Inspect the goWork factory calls via the created instance
-	// The factory creates a new instance per cwd; we check the last created one
-	// by capturing through a wrapper
-	// Simpler: verify via the report that go setup happened
 	assertEquals(result.value.activeCount, 1);
 	assertEquals(result.value.inactiveCount, 1);
 });
@@ -335,7 +329,6 @@ Deno.test("SyncService: global post-sync hooks → FakeHookRunner records execut
 	const result = await service.run({});
 
 	assert(result.ok, `expected ok, got: ${JSON.stringify(result.error)}`);
-	// 2 global hooks should have been recorded
 	assertEquals((hookRunner as FakeHookRunner).hooks.length, 2);
 	assertEquals((hookRunner as FakeHookRunner).hooks[0].hook.cmd[0], "echo");
 	assertEquals((hookRunner as FakeHookRunner).hooks[0].context.root, workspaceRoot);
@@ -664,24 +657,21 @@ Deno.test("SyncService: batch failure does not abort; per-path fallback engages"
 	assert(addPaths.includes("repo-b"));
 });
 
-/**
- * Records per-executeHooks-call start/end events so tests can assert that
- * workspace hooks run one workspace at a time (no interleaving).
- */
+/** Records start/end events per executeHooks call to assert sequential execution. */
 class TrackingHookRunner implements HookRunner {
 	events: Array<{ workspace: string; phase: "start" | "end" }> = [];
 
 	constructor(private readonly delayMs: number = 20) {}
 
 	executeHook(_hook: PostSyncHook, _context: HookContext): Promise<Result<HookExecutionResult, AppError>> {
-		return Promise.resolve(Result.ok({ success: true, exitCode: 0, duration: 0 }));
+		return Promise.resolve(Result.ok({ success: true, exitCode: 0, durationMs: 0 }));
 	}
 
 	async executeHooks(hooks: PostSyncHook[], context: HookContext): Promise<Result<HookExecutionResult[], AppError>> {
 		this.events.push({ workspace: context.path, phase: "start" });
 		await new Promise((resolve) => setTimeout(resolve, this.delayMs));
 		this.events.push({ workspace: context.path, phase: "end" });
-		return Promise.resolve(Result.ok(hooks.map(() => ({ success: true, exitCode: 0, duration: 0 }))));
+		return Promise.resolve(Result.ok(hooks.map(() => ({ success: true, exitCode: 0, durationMs: 0 }))));
 	}
 }
 
@@ -723,7 +713,6 @@ Deno.test("SyncService: workspace post-sync hooks execute sequentially in config
 
 	assert(result.ok, `expected ok, got: ${JSON.stringify(result.error)}`);
 	assertEquals(result.value.workspaceHookResults.length, 2);
-	// Hooks for workspace N+1 must not start until workspace N's hooks have completed.
 	const phases = trackingRunner.events.map((e) => `${e.workspace}:${e.phase}`);
 	assertEquals(phases, ["repo-a:start", "repo-a:end", "repo-b:start", "repo-b:end"]);
 });

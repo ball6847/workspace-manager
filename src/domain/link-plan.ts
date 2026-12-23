@@ -16,33 +16,32 @@ export type LinkEntry = {
  * Validate a single link path (key or value).
  * Rejects: empty/whitespace-only, absolute paths, any segment equal to `..`.
  */
-export function validateLinkPath(p: string): Result<void, AppError> {
-	const trimmed = p.trim();
+export function validateLinkPath(linkPath: string): Result<void, AppError> {
+	const trimmed = linkPath.trim();
 	if (trimmed.length === 0) {
 		return Result.error(
-			new AppError(AppErrorCode.CONFIG_INVALID, "link path must not be empty or whitespace-only", { context: { path: p } }),
+			new AppError(AppErrorCode.CONFIG_INVALID, "link path must not be empty or whitespace-only", { context: { path: linkPath } }),
 		);
 	}
 
-	if (path.isAbsolute(p)) {
+	if (path.isAbsolute(linkPath)) {
 		return Result.error(
-			new AppError(AppErrorCode.CONFIG_INVALID, "link path must not be absolute", { context: { path: p } }),
+			new AppError(AppErrorCode.CONFIG_INVALID, "link path must not be absolute", { context: { path: linkPath } }),
 		);
 	}
 
 	// Reject Windows-style absolute paths (e.g. "C:\foo") on all platforms.
-	if (/^[a-zA-Z]:[\\/]/.test(p)) {
+	if (/^[a-zA-Z]:[\\/]/.test(linkPath)) {
 		return Result.error(
-			new AppError(AppErrorCode.CONFIG_INVALID, "link path must not be absolute", { context: { path: p } }),
+			new AppError(AppErrorCode.CONFIG_INVALID, "link path must not be absolute", { context: { path: linkPath } }),
 		);
 	}
 
-	// Split on both / and \ to catch Windows-style paths too
-	const segments = p.split(/[\/\\]/);
+	const segments = linkPath.split(/[\/\\]/);
 	for (const segment of segments) {
 		if (segment === "..") {
 			return Result.error(
-				new AppError(AppErrorCode.CONFIG_INVALID, "link path must not contain '..' segments", { context: { path: p } }),
+				new AppError(AppErrorCode.CONFIG_INVALID, "link path must not contain '..' segments", { context: { path: linkPath } }),
 			);
 		}
 	}
@@ -54,14 +53,12 @@ export function validateLinkPath(p: string): Result<void, AppError> {
  * Validate every key and value in a link map. Fails fast on first violation.
  */
 export function validateLinkMap(link: Record<string, string>): Result<void, AppError> {
-	for (const key of Object.keys(link)) {
+	for (const [key, value] of Object.entries(link)) {
 		const keyResult = validateLinkPath(key);
 		if (!keyResult.ok) {
 			return Result.error(keyResult.error);
 		}
-	}
 
-	for (const value of Object.values(link)) {
 		const valueResult = validateLinkPath(value);
 		if (!valueResult.ok) {
 			return Result.error(valueResult.error);
@@ -72,7 +69,7 @@ export function validateLinkMap(link: Record<string, string>): Result<void, AppE
 }
 
 /**
- * Filter workspaces that are active AND have a non-empty link map.
+ * Filter workspaces that are active and have a non-empty link map.
  */
 export function getLinkableWorkspaces(config: WorkspaceConfig): WorkspaceConfigItem[] {
 	return config.workspaces.filter((item) => item.active && item.link && Object.keys(item.link).length > 0);

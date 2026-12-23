@@ -12,18 +12,11 @@ export class ConfigManager implements ConfigStore {
 
 	constructor(private readonly configFile: string) {}
 
-	/**
-	 * Get the config file path
-	 */
 	get configPath(): string {
 		return this.configFile;
 	}
 
-	/**
-	 * Get workspace config with caching
-	 */
 	async getConfig(): Promise<Result<WorkspaceConfig, AppError>> {
-		// Check if file mtime changed (invalidate cache if needed)
 		const statResult = await Result.fromAsyncCatching(() => Deno.stat(this.configFile));
 		if (!statResult.ok) {
 			const code = statResult.error instanceof Deno.errors.NotFound ? AppErrorCode.CONFIG_NOT_FOUND : AppErrorCode.INTERNAL;
@@ -32,27 +25,21 @@ export class ConfigManager implements ConfigStore {
 
 		const currentMtime = statResult.value.mtime?.getTime() ?? null;
 
-		// Return cached config if valid
 		if (this._cachedConfig !== null && this._configFileMtime !== null && currentMtime === this._configFileMtime) {
 			return Result.ok(this._cachedConfig);
 		}
 
-		// Parse and cache result if not cached or cache is invalid
 		const parseResult = await this._parseConfig();
 		if (!parseResult.ok) {
 			return Result.error(parseResult.error);
 		}
 
-		// Update cache
 		this._cachedConfig = parseResult.value;
 		this._configFileMtime = currentMtime;
 
 		return Result.ok(this._cachedConfig);
 	}
 
-	/**
-	 * Parse workspace config file (private)
-	 */
 	private async _parseConfig(): Promise<Result<WorkspaceConfig, AppError>> {
 		const readResult = await Result.fromAsyncCatching(async () => {
 			const contents = await Deno.readTextFile(this.configFile);
@@ -66,9 +53,6 @@ export class ConfigManager implements ConfigStore {
 		return parseWorkspaceConfig(readResult.value);
 	}
 
-	/**
-	 * Write workspace config to file
-	 */
 	async writeConfig(config: WorkspaceConfig): Promise<Result<void, AppError>> {
 		const result = await Result.fromAsyncCatching(async () => {
 			const yamlContent = stringify(config);
@@ -79,7 +63,6 @@ export class ConfigManager implements ConfigStore {
 			return wrapErrorResult(`Unable to write config file`, result.error as Error, AppErrorCode.CONFIG_WRITE_FAILED);
 		}
 
-		// Clear cache and update mtime after successful write
 		this._cachedConfig = null;
 		const statResult = await Result.fromAsyncCatching(() => Deno.stat(this.configFile));
 		if (statResult.ok) {
@@ -123,20 +106,16 @@ export class ConfigManager implements ConfigStore {
 	}
 
 	enableWorkspace(workspacePath: string, config: WorkspaceConfig): Result<void, AppError> {
-		// Find workspace by path
 		const workspace = config.workspaces.find((item) => item.path === workspacePath);
 
-		// Early return if workspace not found
 		if (!workspace) {
 			return Result.error(new AppError(AppErrorCode.CONFIG_INVALID, `Workspace not found at path: ${workspacePath}`));
 		}
 
-		// Early return if already active
 		if (workspace.active) {
 			return Result.ok();
 		}
 
-		// Enable the workspace
 		workspace.active = true;
 
 		return Result.ok();

@@ -137,17 +137,14 @@ export class StatusService {
 			return Result.ok(status);
 		}
 
-		// Readiness: not_initialized
 		if (!isRepo.value) {
 			status.readiness = "not_initialized";
 			status.exists = false;
-			// No error field - readiness carries the meaning
 			return Result.ok(status);
 		}
 
 		status.exists = true;
 
-		// Check detached state first
 		const isDetached = await git.isDetachedHead();
 		if (!isDetached.ok) {
 			status.error = "Failed to check detached HEAD state";
@@ -163,10 +160,8 @@ export class StatusService {
 
 		if (isDetached.value) {
 			if (currentBranch.value === workspace.branch) {
-				// Detached at the tip of tracking branch
 				status.readiness = "detached_at_tip";
 			} else {
-				// Detached, not at any recognized branch tip (or wrong branch)
 				status.readiness = "detached";
 				const headSha = await git.getHeadSha();
 				if (headSha.ok) {

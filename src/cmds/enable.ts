@@ -1,9 +1,7 @@
-import { Checkbox } from "@cliffy/prompt/checkbox";
 import { blue, green, yellow } from "@std/fmt/colors";
 import { Result } from "typescript-result";
 import type { AppContext } from "../composition.ts";
-import { AppError } from "../libs/app-error.ts";
-import { wrapError } from "../libs/errors.ts";
+import { AppError, AppErrorCode } from "../libs/app-error.ts";
 import { InteractivePrompt } from "../libs/prompts.ts";
 
 export type EnableCommandOption = {
@@ -47,34 +45,22 @@ export async function enableCommand(ctx: AppContext, option: EnableCommandOption
 		console.log(blue(`📊 Found ${config.workspaces.length} workspaces`));
 	}
 
-	const options = config.workspaces.map((workspace) => ({
-		name: `${workspace.path} (${workspace.url})`,
-		value: workspace.path,
-		checked: workspace.active,
-	}));
-
-	const selectedPathsResult = await Result.wrap(() =>
-		Checkbox.prompt({
-			message: "Select workspaces to enable (use space to toggle, enter to confirm):",
-			search: true,
-			options,
-		}), handleCheckboxError)();
+	const interactivePrompt = new InteractivePrompt();
+	const selectedPathsResult = await interactivePrompt.promptForWorkspaceSelection(config.workspaces);
 
 	if (!selectedPathsResult.ok) {
-		if (selectedPathsResult.error.message.includes("cancelled")) {
+		if (selectedPathsResult.error.code === AppErrorCode.CANCELLED) {
 			console.log(yellow("⚠️  Operation cancelled"));
 			return Result.ok();
 		}
 		return Result.error(selectedPathsResult.error);
 	}
 
-	const selectedPaths = selectedPathsResult.value;
-
 	const enableResult = await ctx.enableService.enablePaths({
 		config: option.config,
 		workspaceRoot: option.workspaceRoot,
 		debug: option.debug,
-		paths: selectedPaths,
+		paths: selectedPathsResult.value,
 	});
 
 	if (!enableResult.ok) {
@@ -92,20 +78,9 @@ export async function enableCommand(ctx: AppContext, option: EnableCommandOption
 		console.log(blue("ℹ️  No changes made"));
 	}
 
-	const autoSync = option.yes ?? false;
-	if (!autoSync) {
-		const interactivePrompt = new InteractivePrompt();
-		const syncResult = await interactivePrompt.promptForSyncWithInput();
-		if (!syncResult.ok) {
-			console.log(blue("💡 Run 'workspace-manager sync' to apply changes"));
-			return Result.ok();
-		}
-
-		const shouldSync = syncResult.value.toLowerCase();
-		if (shouldSync === "n" || shouldSync === "no") {
-			console.log(blue("💡 Run 'workspace-manager sync' to apply changes"));
-			return Result.ok();
-		}
+	if (!option.yes && !(await confirmSync())) {
+		console.log(blue("💡 Run 'workspace-manager sync' to apply changes"));
+		return Result.ok();
 	}
 
 	const syncResult = await ctx.syncService.run({
@@ -122,9 +97,12 @@ export async function enableCommand(ctx: AppContext, option: EnableCommandOption
 	return Result.ok();
 }
 
-function handleCheckboxError(error: unknown): AppError {
-	if (error instanceof Error && error.message.includes("cancelled")) {
-		return wrapError("Operation cancelled", error);
+async function confirmSync(): Promise<boolean> {
+	const interactivePrompt = new InteractivePrompt();
+	const result = await interactivePrompt.promptForSyncWithInput();
+	if (!result.ok) {
+		return false;
 	}
-	return wrapError("Failed to prompt for workspace selection", error as Error);
+	const answer = result.value.toLowerCase();
+	return answer !== "n" && answer !== "no";
 }

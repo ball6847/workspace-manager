@@ -31,7 +31,6 @@ export class CommandErrorHandler {
 		return this.handle(result, commandName, options);
 	}
 
-	// Static factory methods for convenience
 	static withExit<T>(result: Result<T, Error>, commandName: string, options?: PresentErrorOptions): T | null {
 		if (!result.ok) {
 			presentCommandError(commandName, result.error, options);

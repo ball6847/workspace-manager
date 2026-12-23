@@ -1,6 +1,6 @@
 import { Result } from "typescript-result";
 import { AppError } from "../libs/app-error.ts";
-import { buildLinkEntries, getLinkableWorkspaces, validateLinkMap } from "../domain/unlink-plan.ts";
+import { buildLinkEntries, getLinkableWorkspaces, type LinkEntry, validateLinkMap } from "../domain/unlink-plan.ts";
 import { workspaceDirectory } from "../domain/workspaces.ts";
 import { yellow } from "@std/fmt/colors";
 import type { ConfigStore } from "../ports/config-store.ts";
@@ -65,7 +65,6 @@ export class UnlinkService {
 			});
 		}
 
-		// Filter out workspaces whose submodule directory is missing
 		const presentWorkspaces: typeof linkableWorkspaces = [];
 		let skippedWorkspaceCount = 0;
 
@@ -93,16 +92,14 @@ export class UnlinkService {
 			});
 		}
 
-		// Validate all link maps before any FS operations
 		for (const workspace of presentWorkspaces) {
 			const mapResult = validateLinkMap(workspace.link ?? {});
 			if (!mapResult.ok) {
-				return Result.error(mapResult.error); // CONFIG_INVALID
+				return Result.error(mapResult.error);
 			}
 		}
 
-		// Build entries for all present workspaces
-		type EntryWithWorkspace = { workspace: typeof presentWorkspaces[number]; entries: import("../domain/unlink-plan.ts").LinkEntry[] };
+		type EntryWithWorkspace = { workspace: typeof presentWorkspaces[number]; entries: LinkEntry[] };
 		const allEntries: EntryWithWorkspace[] = [];
 
 		for (const workspace of presentWorkspaces) {
@@ -110,7 +107,6 @@ export class UnlinkService {
 			allEntries.push({ workspace, entries });
 		}
 
-		// Process entries
 		let unlinkedCount = 0;
 		let skippedCount = 0;
 		let warnedCount = 0;
@@ -119,13 +115,11 @@ export class UnlinkService {
 			for (const entry of entries) {
 				const statResult = await this.deps.fileSystem.lstat(entry.destination);
 
-				// Destination doesn't exist — silent skip (idempotent)
 				if (!statResult.ok) {
 					skippedCount++;
 					continue;
 				}
 
-				// Destination is NOT a symlink — warn and skip (never remove real files)
 				if (!statResult.value.isSymlink) {
 					console.log(
 						yellow(`⚠️  ${entry.destination} is not a symlink — leaving it untouched.`),
@@ -134,7 +128,6 @@ export class UnlinkService {
 					continue;
 				}
 
-				// Destination IS a symlink — prompt for removal
 				const confirmResult = await this.deps.confirmer.confirm(`Remove ${entry.destination}?`);
 				if (!confirmResult.ok) {
 					return Result.error(confirmResult.error);

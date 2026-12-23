@@ -1,6 +1,6 @@
 import { Checkbox, Confirm, Input, Select } from "@cliffy/prompt";
 import { Result } from "typescript-result";
-import type { AppError } from "./app-error.ts";
+import { AppError, AppErrorCode } from "./app-error.ts";
 import { wrapError } from "./errors.ts";
 
 export type PromptMessages = {
@@ -35,14 +35,18 @@ export class InteractivePrompt {
 	constructor(private readonly messages: PromptMessages = defaultPromptMessages) {}
 
 	private _handleError(error: unknown, context: string): AppError {
-		if (error instanceof Error && error.message.includes("cancelled")) {
-			return wrapError("Operation cancelled", error);
+		if (error instanceof Error && error.message.toLowerCase().includes("cancel")) {
+			return new AppError(AppErrorCode.CANCELLED, "Operation cancelled", { cause: error });
 		}
 		return wrapError(context, error as Error);
 	}
 
+	private ask<T>(prompt: () => Promise<T>, context: string): Promise<Result<T, AppError>> {
+		return Result.wrap(prompt, (error) => this._handleError(error, context))();
+	}
+
 	promptForRepo(defaultRepo?: string): Promise<Result<string, AppError>> {
-		return Result.wrap(
+		return this.ask(
 			() =>
 				Input.prompt({
 					message: this.messages.repo,
@@ -54,87 +58,45 @@ export class InteractivePrompt {
 						return true;
 					},
 				}),
-			(error) => this._handleError(error, "Failed to prompt for repository URL"),
-		)();
+			"Failed to prompt for repository URL",
+		);
 	}
 
 	promptForPath(defaultPath: string): Promise<Result<string, AppError>> {
-		return Result.wrap(
-			() =>
-				Input.prompt({
-					message: this.messages.path,
-					default: defaultPath,
-				}),
-			(error) => this._handleError(error, "Failed to prompt for path"),
-		)();
+		return this.ask(() => Input.prompt({ message: this.messages.path, default: defaultPath }), "Failed to prompt for path");
 	}
 
 	promptForBranch(): Promise<Result<string, AppError>> {
-		return Result.wrap(
-			() =>
-				Input.prompt({
-					message: this.messages.branch,
-					default: "main",
-					suggestions: this.messages.branchSuggestions,
-				}),
-			(error) => this._handleError(error, "Failed to prompt for branch"),
-		)();
+		return this.ask(
+			() => Input.prompt({ message: this.messages.branch, default: "main", suggestions: this.messages.branchSuggestions }),
+			"Failed to prompt for branch",
+		);
 	}
 
 	promptForGo(): Promise<Result<boolean, AppError>> {
-		return Result.wrap(
-			() =>
-				Confirm.prompt({
-					message: this.messages.go,
-					default: false,
-				}),
-			(error) => this._handleError(error, "Failed to prompt for Go workspace setting"),
-		)();
+		return this.ask(() => Confirm.prompt({ message: this.messages.go, default: false }), "Failed to prompt for Go workspace setting");
 	}
 
 	promptForContinue(): Promise<Result<boolean, AppError>> {
-		return Result.wrap(
-			() =>
-				Confirm.prompt({
-					message: this.messages.continue,
-					default: false,
-				}),
-			(error) => this._handleError(error, "Failed to prompt for continue"),
-		)();
+		return this.ask(() => Confirm.prompt({ message: this.messages.continue, default: false }), "Failed to prompt for continue");
 	}
 
 	promptForSync(): Promise<Result<boolean, AppError>> {
-		return Result.wrap(
-			() =>
-				Confirm.prompt({
-					message: this.messages.sync,
-					default: true,
-				}),
-			(error) => this._handleError(error, "Failed to prompt for sync confirmation"),
-		)();
+		return this.ask(() => Confirm.prompt({ message: this.messages.sync, default: true }), "Failed to prompt for sync confirmation");
 	}
 
 	promptForSyncWithInput(): Promise<Result<string, AppError>> {
-		return Result.wrap(
-			() =>
-				Input.prompt({
-					message: this.messages.sync,
-					suggestions: ["Y", "n"],
-					default: "Y",
-				}),
-			(error) => this._handleError(error, "Failed to prompt for sync confirmation"),
-		)();
+		return this.ask(
+			() => Input.prompt({ message: this.messages.sync, suggestions: ["Y", "n"], default: "Y" }),
+			"Failed to prompt for sync confirmation",
+		);
 	}
 
 	promptForEnableAndSync(workspacePath: string): Promise<Result<boolean, AppError>> {
-		return Result.wrap(
-			() =>
-				Confirm.prompt({
-					message: this.messages.enableAndSync(workspacePath),
-					default: true,
-				}),
-			(error) => this._handleError(error, "Failed to prompt for enable and sync confirmation"),
-		)();
+		return this.ask(
+			() => Confirm.prompt({ message: this.messages.enableAndSync(workspacePath), default: true }),
+			"Failed to prompt for enable and sync confirmation",
+		);
 	}
 
 	promptForWorkspaceSelection(workspaces: Array<{ path: string; url: string; active: boolean }>): Promise<Result<string[], AppError>> {
@@ -144,15 +106,7 @@ export class InteractivePrompt {
 			checked: workspace.active,
 		}));
 
-		return Result.wrap(
-			() =>
-				Checkbox.prompt({
-					message: this.messages.workspaceSelection,
-					search: true,
-					options,
-				}),
-			(error) => this._handleError(error, "Failed to prompt for workspace selection"),
-		)();
+		return this.ask(() => Checkbox.prompt({ message: this.messages.workspaceSelection, search: true, options }), "Failed to prompt for workspace selection");
 	}
 
 	async promptForWorkspaceSelectionSingle(workspaces: Array<{ path: string; url: string; branch: string; active: boolean }>): Promise<Result<string | null, AppError>> {
@@ -166,15 +120,7 @@ export class InteractivePrompt {
 			value: "cancel",
 		});
 
-		const result = await Result.wrap(
-			() =>
-				Select.prompt({
-					message: this.messages.workspaceOpen,
-					options: options,
-					search: true,
-				}),
-			(error) => this._handleError(error, "Failed to prompt for workspace selection"),
-		)();
+		const result = await this.ask(() => Select.prompt({ message: this.messages.workspaceOpen, options, search: true }), "Failed to prompt for workspace selection");
 
 		if (result.ok && result.value === "cancel") {
 			return Result.ok(null);

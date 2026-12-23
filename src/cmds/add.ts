@@ -67,50 +67,48 @@ async function runInteractiveMode(ctx: AppContext, option: AddCommandOption): Pr
 	while (true) {
 		console.log(blue("\n📦 Adding a new workspace repository"));
 
-		const repoResult = await interactivePrompt.promptForRepo(option.repo);
+		const repoResult = await promptOrCancel(interactivePrompt.promptForRepo(option.repo));
 		if (!repoResult.ok) {
-			if (repoResult.error.message.includes("cancelled")) {
-				console.log(yellow("⚠️  Operation cancelled"));
-				break;
-			}
 			return Result.error(repoResult.error);
 		}
 		const repo = repoResult.value;
+		if (repo === null) {
+			break;
+		}
 
-		if (!repo || repo.trim() === "") {
+		if (repo.trim() === "") {
 			console.log(yellow("⚠️  No repository URL provided"));
 			continue;
 		}
 
-		const pathResult = await interactivePrompt.promptForPath(extractRepoName(repo));
+		const pathResult = await promptOrCancel(interactivePrompt.promptForPath(extractRepoName(repo)));
 		if (!pathResult.ok) {
-			if (pathResult.error.message.includes("cancelled")) {
-				console.log(yellow("⚠️  Operation cancelled"));
-				break;
-			}
 			return Result.error(pathResult.error);
 		}
-		const workspacePath = pathResult.value || extractRepoName(repo);
+		const pathInput = pathResult.value;
+		if (pathInput === null) {
+			break;
+		}
+		const workspacePath = pathInput || extractRepoName(repo);
 
-		const branchResult = await interactivePrompt.promptForBranch();
+		const branchResult = await promptOrCancel(interactivePrompt.promptForBranch());
 		if (!branchResult.ok) {
-			if (branchResult.error.message.includes("cancelled")) {
-				console.log(yellow("⚠️  Operation cancelled"));
-				break;
-			}
 			return Result.error(branchResult.error);
 		}
-		const branch = branchResult.value || "main";
+		const branchInput = branchResult.value;
+		if (branchInput === null) {
+			break;
+		}
+		const branch = branchInput || "main";
 
-		const goResult = await interactivePrompt.promptForGo();
+		const goResult = await promptOrCancel(interactivePrompt.promptForGo());
 		if (!goResult.ok) {
-			if (goResult.error.message.includes("cancelled")) {
-				console.log(yellow("⚠️  Operation cancelled"));
-				break;
-			}
 			return Result.error(goResult.error);
 		}
 		const isGolang = goResult.value;
+		if (isGolang === null) {
+			break;
+		}
 
 		const addResult = await ctx.addService.add({
 			config: option.config,
@@ -133,15 +131,10 @@ async function runInteractiveMode(ctx: AppContext, option: AddCommandOption): Pr
 
 		hasAddedWorkspaces = true;
 
-		const continueResult = await interactivePrompt.promptForContinue();
+		const continueResult = await promptOrCancel(interactivePrompt.promptForContinue());
 		if (!continueResult.ok) {
-			if (continueResult.error.message.includes("cancelled")) {
-				console.log(yellow("⚠️  Operation cancelled"));
-				break;
-			}
 			return Result.error(continueResult.error);
 		}
-
 		if (!continueResult.value) {
 			break;
 		}
@@ -149,25 +142,37 @@ async function runInteractiveMode(ctx: AppContext, option: AddCommandOption): Pr
 
 	if (hasAddedWorkspaces) {
 		const syncResult = await interactivePrompt.promptForSync();
-		if (!syncResult.ok) {
+		if (!syncResult.ok || !syncResult.value) {
 			console.log(blue("💡 Run 'workspace-manager sync' to apply changes"));
 			return Result.ok();
 		}
 
-		if (syncResult.value) {
-			const performSyncResult = await ctx.syncService.run({
-				config: option.config,
-				workspaceRoot: option.workspaceRoot,
-				debug: option.debug,
-				concurrency: option.concurrency,
-			});
-			if (!performSyncResult.ok) {
-				return Result.error(performSyncResult.error);
-			}
-		} else {
-			console.log(blue("💡 Run 'workspace-manager sync' to apply changes"));
+		const performSyncResult = await ctx.syncService.run({
+			config: option.config,
+			workspaceRoot: option.workspaceRoot,
+			debug: option.debug,
+			concurrency: option.concurrency,
+		});
+		if (!performSyncResult.ok) {
+			return Result.error(performSyncResult.error);
 		}
 	}
 
 	return Result.ok();
+}
+
+type PromptOutcome<T> =
+	| { ok: true; value: T | null }
+	| { ok: false; error: AppError };
+
+async function promptOrCancel<T>(prompt: Promise<Result<T, AppError>>): Promise<PromptOutcome<T>> {
+	const result = await prompt;
+	if (result.ok) {
+		return { ok: true, value: result.value ?? null };
+	}
+	if (result.error.code === AppErrorCode.CANCELLED) {
+		console.log(yellow("⚠️  Operation cancelled"));
+		return { ok: true, value: null };
+	}
+	return { ok: false, error: result.error };
 }

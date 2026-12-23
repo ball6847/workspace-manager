@@ -41,7 +41,7 @@ Deno.test("HookExecutor: non-zero exit returns Result.ok with success=false", as
 
 	const result = await executor.executeHook(hook, makeCtx());
 
-	// HookExecutor returns ok wrapper with success=false for non-zero exits (not an error Result)
+	// Non-zero exit is a successful Result with success=false, not an error Result.
 	assert(result.ok, `expected ok result wrapper, got: ${JSON.stringify(result.error)}`);
 	assertEquals(result.value.success, false);
 	assertEquals(result.value.exitCode, 1);
@@ -73,7 +73,6 @@ Deno.test("HookExecutor: debug=true prints workDir and duration (no captured out
 		const result = await executor.executeHook(hook, makeCtx());
 
 		assert(result.ok, `expected ok, got: ${JSON.stringify(result.error)}`);
-		// Debug output should include workDir and duration
 		const allOutput = capture.logs.join("\n");
 		assertEquals(allOutput.includes("workDir:"), true, "debug output should include workDir");
 		assertEquals(allOutput.includes("Hook completed in"), true, "debug output should include duration");
@@ -114,7 +113,6 @@ Deno.test("HookExecutor: hook output is not captured by the executor (inherited 
 		const result = await executor.executeHook(hook, makeCtx());
 
 		assert(result.ok, `expected ok, got: ${JSON.stringify(result.error)}`);
-		// Output streams live to the terminal; nothing is captured into console.log
 		const allOutput = capture.logs.join("\n");
 		assertEquals(allOutput.includes("hook_out"), false, "hook stdout must not be captured into executor logs");
 		assertEquals(allOutput.includes("hook_err"), false, "hook stderr must not be captured into executor logs");
