@@ -53,7 +53,7 @@ function makeDeps({
 					isDetached: state.isDetached ?? false,
 					isHeadBehindBranch: state.isHeadBehindBranch ?? false,
 					syncBranchUpdated: state.syncBranchUpdated,
-					failNext: state.failNext,
+					failNextMethods: state.failNextMethods,
 					batchInitInitializes: state.batchInitInitializes,
 				},
 				{ cwd, sharedStates: sharedGitStates, dirs: fileSystem.dirs },
@@ -481,7 +481,7 @@ Deno.test("SyncService: syncBranch failure propagates as error", async () => {
 	const { service, getGit } = makeDeps({
 		config,
 		existingDirs: [repoPath],
-		gitStates: { [repoPath]: { currentBranch: "main", isClean: true, failNext: "syncBranch" } },
+		gitStates: { [repoPath]: { currentBranch: "main", isClean: true, failNextMethods: ["syncBranch"] } },
 	});
 
 	const result = await service.run({});
@@ -637,7 +637,7 @@ Deno.test("SyncService: batch failure does not abort; per-path fallback engages"
 	const { service, getGit } = makeDeps({
 		config,
 		gitStates: {
-			[workspaceRoot]: { failNext: "submoduleInitMany" },
+			[workspaceRoot]: { failNextMethods: ["submoduleInitMany"] },
 		},
 	});
 
